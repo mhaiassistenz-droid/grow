@@ -581,7 +581,7 @@ function einstellungen() {
   } }, h('span', { class: 'mitte' }, 'Abmelden', h('small', null, w.email)));
   blatt('Einstellungen', [h('div', { class: 'gruppe' }, h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, t, h('small', null, info)))),
     h('div', { class: 'gruppe', style: 'margin-top:12px' }, imProfil('Gym-Daten mit Freunden teilen', 'Trainings, Gewicht und Physik-Bilder', 'gym_teilen'), imProfil('E-Mails von Grow', 'Abendreport, Rückblicke und neue Storys', 'mails')),
-    h('div', { class: 'gruppe', style: 'margin-top:12px' }, raus)], () => zeige(true));
+    h('div', { class: 'gruppe', style: 'margin-top:12px' }, h('a', { class: 'reihe', href: 'datenschutz.html' }, h('span', { class: 'mitte' }, 'Datenschutz'), z('rechts', 'pfeil')), raus)], () => zeige(true));
 }
 
 /* ---------- Abendreport ---------- */
