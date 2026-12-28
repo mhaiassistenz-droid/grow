@@ -143,11 +143,12 @@ function gymHolen() {
 
 /* ---------- Leute, Bilder und Videos ---------- */
 const TOENE = ['buch', 'theo', 'sport', 'werk', 'woche', 'jahr', 'monat', 'ziele'];
-const andere = () => Lager.leute().filter((p) => p.id !== ich());
+const andere = () => Lager.leute().filter((p) => p.id !== ich());   // meine Freunde, mehr Leute kennt die App nicht
+const tonVon = (id) => (id ? TOENE[parseInt(id.slice(0, 8), 16) % 7] : 'ziele');   // fest je Person, egal wer dazukommt
 function wer(id) {
   const p = Lager.leute().find((x) => x.id === id), eigen = id === ich();
-  if (!p) return { id, name: eigen ? Konto.wer().name : 'Ehemalig', bild: null, ton: 'ziele', punkte: 0, flamme: 0 };
-  return { ...p, ton: eigen ? 'ziele' : TOENE[andere().map((x) => x.id).sort().indexOf(id) % 7], punkte: eigen ? punkte() : Number(p.punkte || 0), flamme: eigen ? flamme() : flammeAus(p.letzter, p.serie) };
+  if (!p) return { id, name: eigen ? Konto.wer().name : 'Ehemalig', bild: null, ton: eigen ? 'ziele' : tonVon(id), punkte: 0, flamme: 0 };
+  return { ...p, ton: eigen ? 'ziele' : tonVon(id), punkte: eigen ? punkte() : Number(p.punkte || 0), flamme: eigen ? flamme() : flammeAus(p.letzter, p.serie) };
 }
 function quelle(n, pfad, wennNicht) {
   const u = Lager.mediumUrl(pfad);
@@ -325,12 +326,67 @@ function freunde() {
     return h('button', { type: 'button', class: 'reihe freund', onclick: () => { const wo = { tag: d, fenster: 0 }; seite(() => freundSeite(f.id, wo)); } }, muenze(f), h('span', { class: 'mitte' }, h('span', { class: 'name' }, f.name, f.flamme > 0 && flammeZahl(f.flamme, 0.7)), h('small', { class: 'levelwort' }, `Level ${stufe(f.punkte).level}`), h('small', null, leer ? 'Heute noch nichts' : t.zs.length ? `Heute ${n} von ${t.zs.length} Zielen` : 'Heute schon etwas geschafft')), tempelchen(t?.wie), levelKranz(f.punkte));
   };
   return [
-    h('header', { class: 'kopf' }, h('h1', null, 'Freunde')),
+    h('header', { class: 'kopf' }, h('h1', null, 'Freunde'), h('button', { type: 'button', class: 'pille', onclick: freundeFinden }, z('plus'), 'Freunde finden')),
+    Lager.anfragen('an_mich').length > 0 && h('div', { class: 'gruppe anfragen' }, Lager.anfragen('an_mich').map(anfrageKarte)),
     h('div', { class: 'kreise' }, [ich(), ...leute.map((f) => f.id).filter((id) => storys(id).length).sort((a, b) => neu(b) - neu(a))].map(kreis)),
-    leute.length ? h('div', { class: 'gruppe' }, leute.map(karte)) : h('div', { class: 'karte flach' }, h('div', null, h('h2', null, 'Noch niemand da'), h('p', null, 'Sobald deine Freunde ein Konto haben, siehst du sie hier.'))),
+    leute.length ? h('div', { class: 'gruppe' }, leute.map(karte)) : h('div', { class: 'karte flach' }, h('div', null, h('h2', null, 'Noch keine Freunde'), h('p', null, Lager.anfragen('von_mir').length ? `${mehr(Lager.anfragen('von_mir').length, 'Anfrage wartet', 'Anfragen warten')} auf Antwort.` : 'Tippe oben auf „Freunde finden“.'))),
   ];
 }
+/* Anfragen: Man sucht nach der genauen E-Mail-Adresse. Erst wenn die andere Person annimmt, sehen beide etwas voneinander. */
+const FREUND = {
+  info: 'Die Adresse, mit der die Person bei Grow angemeldet ist.', ok: 'Anfrage geschickt.', freunde: 'Ihr seid jetzt befreundet.', email: 'Die E-Mail-Adresse stimmt so nicht.',
+  unbekannt: 'Mit dieser Adresse gibt es noch kein Konto. Stimmt sie, schick der Person unten den Einladungslink.', selbst: 'Das ist deine eigene Adresse.', schon: 'Ihr seid schon befreundet.', laeuft: 'Du hast schon gefragt. Die Antwort fehlt noch.',
+  weg: 'Die Anfrage gibt es nicht mehr.', viele: 'Zu viele Versuche. Probier es morgen wieder.', netz: 'Dafür brauchst du Internet. Versuch es gleich noch mal.', sonst: 'Das hat nicht geklappt. Versuch es noch mal.',
+};
+const neuMalen = () => { veraltet = true; neuZeichnen(); };   // nach dem Warten nie direkt zeige(): das würde einen offenen Bogen wegwischen
+function anfrageKarte(p) {
+  const knopf = (text, ja) => { const b = h('button', { type: 'button', class: ja ? 'haupt' : 'haupt neben', onclick: async () => {
+    n.inert = true; b.textContent = 'Einen Moment …';
+    const s = await Lager.freund('antwort', { p_konto: p.konto, p_ja: ja });
+    if (s === 'netz' || s === 'sonst') { n.inert = false; b.textContent = text; hinweis(FREUND[s]); return; }
+    neuMalen(); hinweis(s === 'weg' ? FREUND.weg : ja ? `Du und ${p.name} seid jetzt befreundet.` : 'Anfrage abgelehnt.');
+  } }, text); return b; };
+  const n = h('div', { class: 'anfrage' }, h('div', { class: 'reihe' }, muenze({ name: p.name, ton: tonVon(p.konto) }), h('span', { class: 'mitte' }, h('b', null, p.name), ' möchte mit dir befreundet sein', h('small', null, p.email))), h('div', { class: 'zwei' }, knopf('Ablehnen', false), knopf('Annehmen', true)));
+  return n;
+}
+function freundeFinden() {
+  const text = h('p', { class: 'klein', role: 'status', style: 'padding:10px 4px 14px' }), ort = h('div'), knopf = h('button', { type: 'submit', class: 'haupt' }, 'Anfrage schicken');
+  const sage = (s) => { text.textContent = FREUND[s]; const gut = ['info', 'ok', 'freunde'].includes(s); text.classList.toggle('rot', !gut); text.classList.toggle('leise', gut); };
+  const i = h('input', { type: 'email', inputmode: 'email', placeholder: 'name@gmail.com', autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: 160, enterkeyhint: 'send', oninput: () => sage('info') });
+  const malen = () => { const l = Lager.anfragen('von_mir'); setze(ort, l.length > 0 && abschnitt('Gesendet', null, h('div', { class: 'gruppe' }, l.map((p) => h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, p.email, h('small', null, 'Wartet auf Antwort')), h('button', { type: 'button', class: 'sicht', onclick: async (e) => { e.target.disabled = true; const s = await Lager.freund('weg', { p_konto: p.konto }); if (s !== 'ok') sage(s); malen(); } }, 'Zurückziehen')))))); };
+  const schicke = async (e) => {
+    e.preventDefault();
+    if (knopf.disabled) return;
+    const email = i.value.replace(/\s/g, '');
+    if (!/^[^@]+@[^@]+\.[^@]+$/.test(email)) { sage('email'); return; }
+    knopf.disabled = true; knopf.textContent = 'Einen Moment …';
+    const s = await Lager.freund('anfragen', { p_email: email });
+    knopf.disabled = false; knopf.textContent = 'Anfrage schicken';
+    if (s === 'ok' || s === 'freunde') i.value = '';
+    sage(FREUND[s] ? s : 'sonst'); malen(); neuMalen();
+  };
+  /* Einladungslink. Der Schlüssel wird gleich beim Öffnen geholt: Safari lässt das Teilen nur direkt nach dem Antippen zu. */
+  let link = null; const holeLink = () => Lager.einladung().then((c) => { link = c && `${new URL('./', location.href).href}#einladung=${c}`; }); holeLink();
+  const teile = async (e) => {
+    if (!link) { const b = e.currentTarget; b.disabled = true; await holeLink(); b.disabled = false; if (!link) { hinweis(FREUND.netz); return; } }
+    if (navigator.share) { try { await navigator.share({ title: 'Grow', text: 'Komm zu Grow, unserem Abendreport:', url: link }); return; } catch (f) { if (f.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(link); hinweis('Link kopiert.'); } catch { prompt('Einladungslink zum Kopieren', link); }
+  };
+  const einladen = abschnitt('Noch nicht dabei?', null, h('p', { class: 'leise', style: 'padding:0 4px 12px' }, 'Mit dem Link kann man sich ein Konto anlegen. Er darf weitergeschickt werden.'), h('button', { type: 'button', class: 'haupt neben', style: 'margin:0', onclick: teile }, z('teilen'), 'Einladungslink teilen'));
+  sage('info'); malen();
+  blatt('Freunde finden', [h('form', { novalidate: true, onsubmit: schicke }, h('label', { class: 'feld' }, h('span', null, 'E-Mail-Adresse'), i), text, knopf), ort, einladen], () => zeige(true));
+}
+function freundEntfernen(f) {
+  const text = h('p', { class: 'leise', style: 'padding:0 4px 16px' }, 'Ihr seht dann nichts mehr voneinander.'), knopf = h('button', { type: 'button', class: 'haupt', onclick: async () => {
+    knopf.disabled = true; knopf.textContent = 'Einen Moment …';
+    const s = await Lager.freund('weg', { p_konto: f.id });
+    if (s !== 'ok') { knopf.disabled = false; knopf.textContent = 'Entfernen'; text.textContent = FREUND[s]; return; }
+    zu(); zurueck_(); hinweis(`${f.name} ist entfernt.`);
+  } }, 'Entfernen'), zu = blatt(`${f.name} entfernen?`, [text, knopf]);
+}
+const nichtMehr = (titel, text) => [h('div', { class: 'karte flach' }, h('div', null, h('h2', null, titel), h('p', null, text)))];
 function freundSeite(id, wo) {
+  if (!andere().some((p) => p.id === id)) return nichtMehr('Nicht mehr befreundet', 'Ihr seht nichts mehr voneinander.');
   const f = wer(id), ort = h('div'), { level, rest, kosten } = stufe(f.punkte), koerper = h('div');
   const malen = () => {
     const tage = [6, 5, 4, 3, 2, 1, 0].map((i) => plusTage(heute_(), -i - wo.fenster * 7)), blaettern = (n) => { wo.fenster += n; wo.tag = plusTage(heute_(), -wo.fenster * 7); malen(); hole(); };
@@ -341,18 +397,52 @@ function freundSeite(id, wo) {
   };
   const hole = () => { const bis = plusTage(heute_(), -wo.fenster * 7); Lager.ladeTage(id, plusTage(bis, -6), bis).then((anders) => { if (anders && ort.isConnected) malen(); }).catch(() => {}); };
   malen(); hole();
-  if (f.gym_teilen) Lager.koerper(id).then((k) => { if (k.gewicht.length || k.form.length) setze(koerper, koerperKarten(k)); }).catch(() => {});
-  return [h('div', { class: 'stand freundstand' }, kranz(f.punkte, h('span', { class: 'portraet' }, muenze(f))), h('h1', null, f.name), h('p', { class: 'levelzeile' }, h('b', { class: 'zahl' }, `Level ${level}`), `Noch ${mehr(kosten - rest, 'Punkt', 'Punkte')} bis Level ${level + 1}`), f.flamme > 0 && flammeZahl(f.flamme, 1.1)), ort, koerper];
+  if (f.gym_teilen) Lager.koerper(id).then((k) => setze(koerper, koerperKarten(id, gymWerte(k), k.form))).catch(() => {});
+  else setze(koerper, h('p', { class: 'leise klein mitteltext', style: 'padding-top:26px' }, `${f.name} teilt keine Gym-Daten.`));
+  return [h('div', { class: 'stand freundstand' }, kranz(f.punkte, h('span', { class: 'portraet' }, muenze(f))), h('h1', null, f.name), h('p', { class: 'levelzeile' }, h('b', { class: 'zahl' }, `Level ${level}`), `Noch ${mehr(kosten - rest, 'Punkt', 'Punkte')} bis Level ${level + 1}`), f.flamme > 0 && flammeZahl(f.flamme, 1.1)), ort, koerper, h('button', { type: 'button', class: 'textknopf rot entfernen', onclick: () => freundEntfernen(f) }, 'Aus Freunden entfernen')];
 }
-/* Physik und Gewicht aus der Gym-App */
-function koerperKarten({ gewicht, form }) {
-  const kg = gewicht.map((g) => ({ tag: g.tag, kg: Number(g.inhalt.kg) })), letzt = kg.at(-1), erst = kg[0], unter = letzt && Math.round((letzt.kg - erst.kg) * 10) / 10;
-  const linie = () => { const l = kg.slice(-26), min = Math.min(...l.map((x) => x.kg)), max = Math.max(...l.map((x) => x.kg)), a = datum(l[0].tag), b = datum(l.at(-1).tag), p = l.map((x) => `${(6 + ((datum(x.tag) - a) / (b - a || 1)) * 308).toFixed(1)} ${(58 - ((x.kg - min) / (max - min || 1)) * 46).toFixed(1)}`); return roh(`<svg class="kurve" viewBox="0 0 320 68" aria-hidden="true"><path d="M${p.join('L')}"/><circle cx="${p.at(-1).split(' ')[0]}" cy="${p.at(-1).split(' ')[1]}" r="4.5"/></svg>`); };
-  return [
-    form.length > 0 && abschnitt('Physik', h('span', null, mehr(form.length, 'Bild', 'Bilder')), h('div', { class: 'formbilder' }, [...form].reverse().map((f) => h('figure', null, medium({ art: 'bild', pfad: f.bild }), h('figcaption', null, `${monatName(f.monat)} ${f.monat.slice(0, 4)}`))))),
-    letzt && abschnitt('Gewicht', h('span', null, kurzDatum(letzt.tag)), h('div', { class: 'gruppe', style: farbe('sport') }, h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, `${zahl(letzt.kg)} kg`, h('small', null, kg.length > 1 ? (unter ? `${zahl(Math.abs(unter))} kg ${unter > 0 ? 'mehr' : 'weniger'} als am ${kurzDatum(erst.tag)}` : `Gleich wie am ${kurzDatum(erst.tag)}`) : 'Erster Eintrag'))), kg.length > 1 && linie())),
-  ];
+/* Fortschritt und Physik aus der Gym-App. Gerechnet wird in kraft.js, dieselbe Datei wie dort */
+const meinKoerper = memo(() => ({ gewicht: Lager.alle('app_gewicht').sort((a, b) => (a.tag < b.tag ? -1 : 1)), form: Lager.alle('app_form').sort((a, b) => (a.monat < b.monat ? -1 : 1)), trainings: Lager.alle('app_trainings') }));
+function gymWerte({ gewicht, trainings }) {
+  const tr = Kraft.lies(trainings), wiegen = gewicht.map((g) => ({ t: +datum(g.tag), kg: Number(g.inhalt.kg) })).filter((w) => w.kg > 0), kg = wiegen.at(-1)?.kg;
+  return { tr, kg, wiegen, kraft: Kraft.gesamtstaerke(tr, kg), sprints: Kraft.sprints(tr) };
 }
+const meineGymWerte = memo(() => gymWerte(meinKoerper()));
+const mitPlus = (v, einheit) => { const r = Math.round(v * 10) / 10; return `${r > 0 ? '+' : r < 0 ? '−' : ''}${zahl(Math.abs(r))} ${einheit}`; };
+const grosseZahl = (text) => { const [n, e] = text.split(' '); return h('b', { class: 'zahl riesig' }, n, h('small', null, e)); };
+const tagText_ = (t) => new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'long' }), sek = (x) => `${x.toLocaleString('de-DE', { maximumFractionDigits: 2 })} s`;
+// Eine Karte, drei Kurven zum Umschalten: Stärke über alle Übungen, Gewicht, Sprints
+function fortschrittKarte(id, { kraft, wiegen, sprints }) {
+  const arten = [kraft.length && 'Stärke', wiegen.length && 'Gewicht', sprints.length && 'Sprints'].filter(Boolean), ort = h('section', { class: 'fortschritt' });
+  if (!arten.length) return null;
+  const teil = (k, gross, satz, gut, punkte, name, format, lies, unten) => {
+    const p = h('p', { class: gut ? 'besser' : null, 'aria-live': 'polite' }, satz);
+    return [gross && grosseZahl(gross), p, punkte.length > 1 && kurve(`${id}|${k}`, punkte, { name, format, fein: unten ? 0.01 : 0.1, lies: (x) => { p.textContent = x ? `${tagText_(x.t)}: ${lies(x.v)}` : satz; p.classList.toggle('besser', !x && gut); } }), unten && punkte.length > 1 && h('p', { class: 'klein' }, unten)];
+  };
+  const bauen = {
+    Stärke: () => {
+      if (!kraft.some((p) => p.n)) return teil('kraft', '', 'Sobald eine Übung zum zweiten Mal drankommt, entsteht hier die Linie.', false, []);
+      const l = kraft.at(-1), d = new Date(l.t), z = Kraft.zuwachs(kraft, +new Date(d.getFullYear(), d.getMonth(), 1), Infinity), gesamt = mitPlus(l.v, '%');
+      return teil('kraft', z && !z.erster ? mitPlus(z.v, '%') : gesamt, z && !z.erster ? `im ${d.toLocaleDateString('de-DE', { month: 'long' })}, seit dem Start ${gesamt}` : 'seit dem ersten Training', (z && !z.erster ? z.v : l.v) >= 0.05, kraft, 'Stärke', (v) => mitPlus(v, '%'), (v) => `${mitPlus(v, '%')} seit dem Start`);
+    },
+    Gewicht: () => {
+      const a = wiegen[0], l = wiegen.at(-1), d = Math.round((l.kg - a.kg) * 10) / 10;
+      return teil('gewicht', `${zahl(l.kg)} kg`, wiegen.length < 2 ? 'Ab dem zweiten Wiegen entsteht hier die Linie.' : d ? `${zahl(Math.abs(d))} kg ${d > 0 ? 'mehr' : 'weniger'} als am ${tagText_(a.t)}` : `Gleich wie am ${tagText_(a.t)}`, false, wiegen.map((w) => ({ t: w.t, v: w.kg })), 'Gewicht', (v) => `${zahl(v)} kg`, (v) => `${zahl(v)} kg`);
+    },
+    Sprints: () => {
+      const x = sprints.find((y) => y.id === S.sprint) || sprints[0], l = x.punkte, d = Math.round((l[0].v - l.at(-1).v) * 100) / 100;
+      return [sprints.length > 1 && h('div', { class: 'strecken' }, auswahl(sprints.map((y) => y.name), x.name, (n) => { S.sprint = sprints.find((y) => y.name === n).id; malen(); })),
+        teil(`sprint|${x.id}`, sek(l.at(-1).v), l.length < 2 ? `${x.name}. Ab dem zweiten Mal entsteht hier die Linie.` : `${x.name}, ${d ? `${sek(Math.abs(d))} ${d > 0 ? 'schneller' : 'langsamer'} als` : 'gleich schnell wie'} am ${tagText_(l[0].t)}`, d > 0, l, x.name, sek, sek, 'Je tiefer die Linie, desto schneller.')];
+    },
+  };
+  const malen = () => { const k = arten.includes(S.kurve) ? S.kurve : arten[0]; setze(ort, arten.length > 1 && auswahl(arten, k, (n) => { S.kurve = n; malen(); }), bauen[k]()); };
+  malen();
+  return abschnitt('Fortschritt', null, ort);
+}
+const koerperKarten = (id, werte_, form) => [
+  fortschrittKarte(id, werte_),
+  form.length > 0 && abschnitt('Physik', h('span', null, mehr(form.length, 'Bild', 'Bilder')), h('div', { class: 'formbilder' }, [...form].reverse().map((f) => h('figure', null, medium({ art: 'bild', pfad: f.bild }), h('figcaption', null, `${monatName(f.monat)} ${f.monat.slice(0, 4)}`))))),
+];
 function storyNeu() {
   const m = [];
   let text = '';
@@ -389,7 +479,8 @@ function story(anfang) {
   handy.append(s);
 }
 
-/* ---------- Threads: Sammlungen für die ganze Gruppe. Jeder darf Beiträge und Ordner hinzufügen, löschen nur das Eigene ---------- */
+/* ---------- Threads: Sammlungen für mich und meine Freunde. Alle dürfen Beiträge und Ordner hinzufügen, löschen nur das Eigene.
+   Zu sehen sind Threads von mir und Freunden, darin die Beiträge von mir und Freunden (Regeln in datenbank/07-freunde.sql) ---------- */
 const VORSCHLAG = [['Ernährung', 'ziele'], ['Theologie', 'theo'], ['Training', 'sport'], ['Bücher', 'buch']];
 const ordnerVon = (t) => Lager.alle('app_ordner').filter((o) => o.thread === t.id).sort((a, b) => new Date(a.am) - new Date(b.am));
 const beitraege = (t) => Lager.alle('app_beitraege').filter((b) => b.thread === t.id).sort((a, b) => new Date(b.am) - new Date(a.am));
@@ -397,18 +488,19 @@ const threadAnlegen = (titel, ton) => { const t = { id: crypto.randomUUID(), kon
 const threads = () => {
   const l = Lager.alle('app_threads').sort((a, b) => new Date(a.am) - new Date(b.am)), offen = VORSCHLAG.filter(([n]) => !l.some((t) => t.titel.toLowerCase() === n.toLowerCase()));
   return [
-    h('header', { class: 'kopf' }, h('div', null, h('h1', null, 'Threads'), h('p', { style: 'margin-top:4px' }, 'Zum Nachlesen, von allen für alle'))),
-    h('div', { class: 'stelen' }, l.map((t) => { const o = ordnerVon(t).length; return h('button', { type: 'button', class: 'stele', lang: 'de', style: farbe(t.ton), onclick: () => seite(() => threadSeite(t)) }, h('b', null, t.titel), h('small', null, o > 0 && [mehr(o, 'Ordner', 'Ordner'), h('br')], mehr(beitraege(t).length, 'Beitrag', 'Beiträge'))); }),
-      h('button', { type: 'button', class: 'stele leer', onclick: () => threadNeu() }, h('b', null, 'Neuer Thread'), h('small', null, 'Ein Thema für alle'))),
+    h('header', { class: 'kopf' }, h('div', null, h('h1', null, 'Threads'), h('p', { style: 'margin-top:4px' }, 'Zum Nachlesen, für dich und deine Freunde'))),
+    h('div', { class: 'stelen' }, l.map((t) => { const o = ordnerVon(t).length; return h('button', { type: 'button', class: 'stele', lang: 'de', style: farbe(t.ton), onclick: () => seite(() => threadSeite(t)) }, h('b', null, t.titel), h('small', null, t.konto && t.konto !== ich() && [`Von ${wer(t.konto).name}`, h('br')], o > 0 && [mehr(o, 'Ordner', 'Ordner'), h('br')], mehr(beitraege(t).length, 'Beitrag', 'Beiträge'))); }),
+      h('button', { type: 'button', class: 'stele leer', onclick: () => threadNeu() }, h('b', null, 'Neuer Thread'), h('small', null, 'Ein Thema für euch'))),
     offen.length > 0 && l.length < 4 && [h('p', { class: 'leise klein mitteltext' }, 'Vorschläge zum Antippen'), h('div', { class: 'arten vorschlag' }, offen.map(([n, ton]) => h('button', { type: 'button', onclick: () => { threadAnlegen(n, ton); zeige(true); } }, z('plus'), n)))],
   ];
 };
 const loeschKnopf = (tun, text = 'Löschen') => { const b = h('button', { type: 'button', class: 'sicht', onclick: () => { if (b.dataset.sicher) { tun(); return; } b.dataset.sicher = 1; b.textContent = 'Wirklich löschen?'; } }, text); return b; };
 function threadSeite(t, o) {
+  if (!Lager.hole('app_threads', { id: t.id })) return nichtMehr('Nicht mehr da', 'Diesen Thread kannst du nicht mehr sehen.');
   const alle = beitraege(t), l = alle.filter((b) => (o ? b.ordner === o.id : !b.ordner)), leer = o ? !l.length : !alle.length && !ordnerVon(t).length, meins = (o || t).konto === ich();
-  const karte = (b) => h('article', { class: 'beitrag' }, h('div', { class: 'wer' }, muenze(wer(b.konto)), h('span', { class: 'mitte leise klein' }, `${b.konto === ich() ? 'Du' : wer(b.konto).name}, ${kurzDatum(alsTag(new Date(b.am)))}`), b.konto === ich() && loeschKnopf(() => { b.geloescht = true; Lager.sichere('app_beitraege', b); b.medien.forEach((m) => Lager.wegMit(m.pfad)); oben(); })), b.titel && h('h2', null, b.titel), b.text && h('p', null, b.text), medien(b.medien));
+  const karte = (b) => h('article', { class: 'beitrag' }, h('div', { class: 'wer' }, muenze(wer(b.konto)), h('span', { class: 'mitte leise klein' }, `${b.konto === ich() ? 'Du' : wer(b.konto).name}, ${kurzDatum(alsTag(new Date(b.am)))}`), b.konto === ich() && loeschKnopf(() => { const alt = b.medien; Object.assign(b, { geloescht: true, titel: '', text: '', medien: [] }); Lager.sichere('app_beitraege', b); alt.forEach((m) => Lager.wegMit(m.pfad)); oben(); })), b.titel && h('h2', null, b.titel), b.text && h('p', null, b.text), medien(b.medien));
   return [
-    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, o && h('p', null, t.titel), h('h1', { class: 'gemalt' }, o ? o.name : t.titel), !o && h('p', { style: 'margin-top:10px' }, `Angelegt von ${t.konto === ich() ? 'dir' : wer(t.konto).name}. Jeder kann etwas hinzufügen.`)), leer && meins && loeschKnopf(() => { (o || t).geloescht = true; Lager.sichere(o ? 'app_ordner' : 'app_threads', o || t); zurueck_(); })),
+    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, o && h('p', null, t.titel), h('h1', { class: 'gemalt' }, o ? o.name : t.titel), !o && h('p', { style: 'margin-top:10px' }, t.konto === ich() ? 'Angelegt von dir. Deine Freunde können etwas hinzufügen.' : `Angelegt von ${wer(t.konto).name}. Du kannst etwas hinzufügen.`)), leer && meins && loeschKnopf(() => { (o || t).geloescht = true; Lager.sichere(o ? 'app_ordner' : 'app_threads', o || t); zurueck_(); })),
     !o && h('div', { class: 'gruppe', style: farbe(t.ton) }, ordnerVon(t).map((x) => h('button', { type: 'button', class: 'reihe', onclick: () => seite(() => threadSeite(t, x)) }, z('ordner', 'bunt'), h('span', { class: 'mitte' }, x.name), h('span', { class: 'rechts' }, String(alle.filter((b) => b.ordner === x.id).length)), z('rechts', 'pfeil'))), neuReihe('Neuer Ordner', (name) => { Lager.sichere('app_ordner', { id: crypto.randomUUID(), thread: t.id, konto: ich(), name: name.slice(0, 60), am: jetzt().toISOString(), geloescht: false }); oben(); })),
     l.length ? h('div', { class: 'beitraege' }, l.map(karte)) : o && h('div', { class: 'karte flach' }, h('div', null, h('h2', null, 'Noch leer'), h('p', null, 'Schreib den ersten Beitrag für diesen Ordner.'))),
     h('div', { class: 'fest' }, h('button', { type: 'button', class: 'haupt', onclick: () => beitragNeu(t, o) }, 'Beitrag hinzufügen')),
@@ -420,17 +512,17 @@ function beitragNeu(t, o) {
   const malen = () => setze(wahl, auswahl(faecher.map(name), name(ziel), (n) => { ziel = faecher.find((x) => name(x) === n); malen(); }));
   malen();
   const zu = blatt('Neuer Beitrag', [feld('Überschrift', '', (x) => { b.titel = x; }, { platz: 'z. B. Skyr mit Haferflocken' }), feld('Text', '', (x) => { b.text = x; }, { gross: 4, platz: 'So, dass man es später nachlesen kann' }), medienFeld(b.medien, null, () => 'alle'), faecher.length > 1 && wahl,
-    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: () => { b.titel = b.titel.trim().slice(0, 200); b.text = b.text.trim(); if (!b.titel && !b.text && !b.medien.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; } if (fertig) return; fertig = true; Lager.sichere('app_beitraege', { id: crypto.randomUUID(), thread: t.id, ordner: ziel?.id || null, konto: ich(), ...b, am: jetzt().toISOString(), geloescht: false }); zu(); oben(); if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in ${ziel ? ziel.name : t.titel}.`); } }, 'Hinzufügen')], () => { if (!fertig) b.medien.forEach((m) => Lager.wegMit(m.pfad)); });
+    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: () => { b.titel = b.titel.trim().slice(0, 200); b.text = b.text.trim(); if (!b.titel && !b.text && !b.medien.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; } if (fertig) return; if (!Lager.hole('app_threads', { id: t.id })) { hinweis('Diesen Thread siehst du nicht mehr. Kopier dir den Text.'); return; } fertig = true; Lager.sichere('app_beitraege', { id: crypto.randomUUID(), thread: t.id, ordner: ziel?.id || null, konto: ich(), ...b, am: jetzt().toISOString(), geloescht: false }); zu(); oben(); if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in ${ziel ? ziel.name : t.titel}.`); } }, 'Hinzufügen')], () => { if (!fertig) b.medien.forEach((m) => Lager.wegMit(m.pfad)); });
 }
 function threadNeu() {
   let titel = '';
-  const zu = blatt('Neuer Thread', [feld('Welches Thema?', '', (x) => { titel = x; }, { platz: 'z. B. Schlaf' }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Alle sehen ihn. Jeder kann Beiträge und Ordner hinzufügen.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (!titel.trim()) { hinweis('Gib dem Thread ein Thema.'); return; } const t = threadAnlegen(titel.trim().slice(0, 60)); zu(); zeige(true); seite(() => threadSeite(t)); } }, 'Anlegen')]);
+  const zu = blatt('Neuer Thread', [feld('Welches Thema?', '', (x) => { titel = x; }, { platz: 'z. B. Schlaf' }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Deine Freunde sehen ihn und können Beiträge und Ordner hinzufügen.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (!titel.trim()) { hinweis('Gib dem Thread ein Thema.'); return; } const t = threadAnlegen(titel.trim().slice(0, 60)); zu(); zeige(true); seite(() => threadSeite(t)); } }, 'Anlegen')]);
 }
 
 /* ---------- Profil ---------- */
 const GYM_APP = location.hostname === 'localhost' ? 'http://localhost:8766/' : '/gym-trainer/';
 function profil() {
-  const p = punkte(), { level, rest, kosten } = stufe(p), ort = h('div'), d = heute_(), f = flamme(), koerper = { gewicht: Lager.alle('app_gewicht').sort((a, b) => (a.tag < b.tag ? -1 : 1)), form: Lager.alle('app_form').sort((a, b) => (a.monat < b.monat ? -1 : 1)) }, teilt = Lager.leute().find((x) => x.id === ich())?.gym_teilen;
+  const p = punkte(), { level, rest, kosten } = stufe(p), ort = h('div'), d = heute_(), f = flamme(), w = meineGymWerte(), teilt = Lager.leute().find((x) => x.id === ich())?.gym_teilen;
   let monat = abFuer('monat', d);
   const kalender = () => {
     const x = raum('monat', monat), leer = (datum(monat).getDay() + 6) % 7, g = h('div', { class: 'gruppe monat' }, ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'].map((t) => h('span', null, t)), Array.from({ length: leer }, () => h('i')));
@@ -448,8 +540,8 @@ function profil() {
     h('section', { class: 'abschnitt' }, h('div', { class: 'gruppe flammenkarte', style: flammenTon(f) }, flammeZahl(f, 2.1), h('div', { class: 'mitte' }, h('b', null, f === 1 ? 'Tag in Folge' : 'Tage in Folge'), h('small', null, f && !nachAcht() && !istFertig(gestern_()) ? 'Heute um 20 Uhr geht sie aus' : f ? 'Mit jedem Tag wird sie größer und dunkler' : 'Sie brennt nach deinem nächsten Abendreport')))),
     h('section', { class: 'abschnitt' }, ort),
     rueckProfil(),
-    koerperKarten(koerper),
-    abschnitt('Gym-App', h('span', { class: 'sicht', style: 'min-height:0' }, z(teilt ? 'leute' : 'schloss'), teilt ? 'Freunde' : 'Nur ich'), h('div', { class: 'gruppe', style: farbe('sport') }, h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, 'Trainings diese Woche'), h('span', { class: 'zahl gemaltzahl' }, String(Lager.alle('app_trainings').filter((t) => abFuer('woche', t.tag) === abFuer('woche', d)).length))), h('a', { class: 'reihe', href: GYM_APP, target: '_blank', rel: 'noopener' }, h('span', { class: 'mitte' }, 'Gym-App öffnen', h('small', null, 'Training, Gewicht und Physik-Bild eintragen')), z('rechts', 'pfeil')))),
+    koerperKarten(ich(), w, meinKoerper().form),
+    abschnitt('Gym-App', h('button', { type: 'button', class: 'sicht', style: 'min-height:0', 'aria-label': `Gym-Daten: ${teilt ? 'Freunde sehen sie' : 'nur für mich'}, ändern`, onclick: einstellungen }, z(teilt ? 'leute' : 'schloss'), teilt ? 'Freunde' : 'Nur ich'), h('div', { class: 'gruppe', style: farbe('sport') }, h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, 'Trainings diese Woche'), h('span', { class: 'zahl gemaltzahl' }, String(Lager.alle('app_trainings').filter((t) => abFuer('woche', t.tag) === abFuer('woche', d)).length))), h('a', { class: 'reihe', href: GYM_APP, target: '_blank', rel: 'noopener' }, h('span', { class: 'mitte' }, 'Gym-App öffnen', h('small', null, w.kraft.length || w.wiegen.length ? 'Training, Gewicht und Physik-Bild eintragen' : 'Trag dort Training und Gewicht ein, dann siehst du hier deine Kurven')), z('rechts', 'pfeil')))),
   ];
 }
 function profilBearbeiten() {
@@ -529,6 +621,7 @@ function report() {
           r.art === 'Gym' && h('div', { class: 'feld' }, h('span', null, `Aus der Gym-App, ${der}`), r.gym || 'An diesem Tag ist kein Training eingetragen.'),
           r.art === 'Laufen' && zahlen([['km', 'Kilometer'], ['minuten', 'Minuten']]), r.art === 'Spaziergang' && zahlen([['minuten', 'Minuten'], ['km', 'Kilometer']]),
           r.art === 'Anderes' && [text('sport', 'text', 'Was hast du gemacht?', { platz: 'z. B. Schwimmen' }), zahlen([['minuten', 'Minuten']])],
+          rekordKarte(rekorde(tag, tag)),
           r.art !== 'Gym' && r.gym && h('p', { class: 'leise klein', style: 'padding:10px 4px 0' }, `Dazu aus der Gym-App: ${r.gym}`),
           plan?.length > 0 && h('div', { class: 'gruppe', style: `margin-top:12px;${farbe('sport')}` }, plan.map((p) => h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, p.name, h('small', null, `War für ${der} geplant`)), h('button', { type: 'button', class: 'sicht', onclick: () => verlegen(p, tag, malen) }, 'Verlegen')))));
       };
@@ -596,14 +689,14 @@ function seite(bauen) {
 const oben = () => seiten.at(-1)?.malen();   // oberste Seite neu zeichnen
 function blatt(titel, inhalt, danach) { const zu = () => { b.remove(); danach?.(); }, b = h('div', { class: 'blatt-unten', role: 'dialog', 'aria-label': titel, onclick: (e) => { if (e.target === b) zu(); } }, h('div', null, h('header', null, h('h2', null, titel), h('button', { type: 'button', class: 'rund', 'aria-label': 'Schließen', onclick: zu }, z('zu'))), inhalt)); handy.append(b); return () => b.remove(); }
 const TABS = { heute: ['Heute', 'tempel', heute], ziele: ['Ziele', 'ziel', ziele], freunde: ['Freunde', 'leute', freunde], threads: ['Threads', 'stele', threads], profil: ['Profil', 'person', profil] };
-const geh = (t) => { S.tab = t; zeige(); };
+const geh = (t) => { S.tab = t; zeige(); if (t === 'freunde') Lager.abgleich(); };
 let phase = '';
 const phaseJetzt = () => `${heute_()}|${nachAcht()}|${offeneRueck().map((x) => x.key)}`;
 function zeige(bleib) {
   if (!Konto.wer() || !Lager.voll()) return;
   gymHolen();
   phase = phaseJetzt(); veraltet = false;
-  const alt = handy.querySelector('.rolle:not(.seite)')?.scrollTop || 0, r = h('main', { class: 'rolle' }, TABS[S.tab][2]()), leiste = h('nav', { class: 'leiste', 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, [name, bild]]) => h('button', { type: 'button', 'aria-current': k === S.tab ? 'page' : null, onclick: () => geh(k) }, z(bild), name)));
+  const alt = handy.querySelector('.rolle:not(.seite)')?.scrollTop || 0, r = h('main', { class: 'rolle' }, TABS[S.tab][2]()), leiste = h('nav', { class: 'leiste', 'aria-label': 'Bereiche' }, Object.entries(TABS).map(([k, [name, bild]]) => h('button', { type: 'button', 'aria-current': k === S.tab ? 'page' : null, onclick: () => geh(k) }, z(bild), name, k === 'freunde' && Lager.anfragen('an_mich').length > 0 && h('i', { class: 'neues', role: 'img', 'aria-label': 'Neue Anfrage' }))));
   seiten = [];
   setze(handy, r, leiste, handy.querySelector('.hinweis'), handy.querySelector('.laub'));
   if (bleib) r.scrollTop = alt;
@@ -619,7 +712,9 @@ setInterval(uhrzeit, 15000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') uhrzeit(); });
 
 /* ---------- Start ---------- */
-async function los() {
+// Frisch angelegt und im Safari auf dem iPhone: Die App auf dem Home-Bildschirm hat einen eigenen Speicher, dort meldet man sich einmal an
+const aufsHandy = () => blatt('Willkommen bei Grow', [h('p', { class: 'leise', style: 'padding:0 4px 14px' }, 'So wird Grow zur App auf deinem iPhone:'), h('ol', { class: 'schritte' }, h('li', null, 'In Safari auf Teilen tippen'), h('li', null, '„Zum Home-Bildschirm“ wählen'), h('li', null, 'Grow dort öffnen und einmal mit derselben E-Mail und demselben Passwort anmelden')), h('button', { type: 'button', class: 'haupt', onclick: () => handy.querySelector('.blatt-unten [aria-label="Schließen"]')?.click() }, 'Verstanden')]);
+async function los(neu) {
   const w = Konto.wer(), blank = (...x) => setze(handy, h('main', { class: 'rolle allein' }, x));
   if (!w) { const ort = h('main', { class: 'rolle allein' }); setze(handy, ort); Konto.formular(ort, los); return; }
   await Lager.oeffne(w.id);
@@ -630,6 +725,7 @@ async function los() {
     if (!Lager.voll()) { blank(tempel([0, 0, 0, 0, 0], 'Grow'), h('h2', { class: 'mitteltext' }, 'Kein Internet'), h('p', { class: 'leise mitteltext' }, 'Beim ersten Mal auf diesem Gerät braucht Grow einmal Netz.'), h('button', { type: 'button', class: 'haupt', style: 'margin-top:20px', onclick: los }, 'Noch mal versuchen')); return; }
   }
   zeige(); Lager.abgleich();
+  if (neu === true && navigator.standalone === false && navigator.maxTouchPoints > 1) aufsHandy();
 }
 document.body.replaceChildren(handy);
 Konto.beiWechsel(() => location.reload());

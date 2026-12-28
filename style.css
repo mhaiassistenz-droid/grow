@@ -526,7 +526,22 @@ img.laedt, video.laedt { min-height: 180px; background: var(--fuell); }
 .freundstand .portraet { width: 104px; height: 104px; }
 .freundstand .levelzeile { display: grid; justify-items: center; gap: 0; margin: 2px 0 4px; }
 .freundstand .levelzeile .zahl { font-size: 2rem; line-height: 1.15; }
-@media (max-width: 350px) { .reihe.freund .tempelchen { display: none; } }
+@media (max-width: 350px) { .reihe.freund .tempelchen { display: none; } .pille { gap: 4px; padding: 0 12px 0 8px; font-size: 0.875rem; } }
+
+/* Freunde finden, Anfragen */
+.pille { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding: 0 16px 0 12px; border-radius: 22px; background: var(--fuell); font-size: 0.9375rem; font-weight: 600; white-space: nowrap; }
+.pille .z { width: 17px; height: 17px; }
+.anfragen { margin-bottom: 22px; }
+.haupt .z { width: 19px; height: 19px; margin-right: 8px; }
+.schritte { display: grid; gap: 10px; margin: 0 0 20px; padding: 0 4px 0 26px; }
+.schritte li::marker { color: var(--leise); font-weight: 600; }
+.anfrage .reihe { padding: 16px 16px 0; }
+.anfrage .muenze { width: 46px; height: 46px; font-size: 1.1875rem; }
+.anfrage .zwei { margin: 0; padding: 14px 16px 16px; }
+.anfrage .zwei .haupt { min-height: 46px; margin: 0; padding: 8px 12px; }
+.leiste button { position: relative; }
+.leiste .neues { position: absolute; top: 6px; left: calc(50% + 9px); width: 9px; height: 9px; border-radius: 50%; background: var(--lorbeer); }
+.entfernen { display: block; width: 100%; margin-top: 34px; }
 
 /* Physik und Gewicht */
 .formbilder { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(142px, 44%); gap: 10px; overflow-x: auto; margin: 0 -18px; padding: 0 18px; scrollbar-width: none; }
@@ -536,9 +551,43 @@ img.laedt, video.laedt { min-height: 180px; background: var(--fuell); }
 .formbilder figcaption { padding: 6px 2px 0; color: var(--leise); font-size: 0.875rem; }
 .schritt .formbilder { grid-auto-columns: 1fr; margin: 0 0 14px; padding: 0; }
 .schritt h1 + .formbilder { margin-top: 14px; }
-.kurve { display: block; width: 100%; height: auto; padding: 6px 10px 10px; border: 0 !important; }
-.kurve path { fill: none; stroke: var(--farbe); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.kurve circle { fill: var(--farbe); }
+/* Fortschritt: Stärke, Gewicht, Sprints */
+.fortschritt { padding: 16px 18px 14px; border-radius: 18px; background: var(--flaeche); }
+.fortschritt + .fortschritt { margin-top: 12px; }
+.fortschritt .arten { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; margin-bottom: 16px; }
+.fortschritt .arten button { padding: 0; text-align: center; font-size: 0.9375rem; font-weight: 600; }
+.riesig { display: block; font-size: 3.25rem; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.riesig small { margin-left: 6px; font-size: 1.5rem; }
+.fortschritt p { min-height: 1.4em; color: var(--leise); }
+.fortschritt p.besser { color: var(--lorbeer-text); font-weight: 600; }
+.fortschritt h3, .rekorde h3 { margin-bottom: 4px; color: var(--leise); font: 500 0.9375rem/1.3 -apple-system, BlinkMacSystemFont, system-ui, sans-serif; }
+.strecken .arten { display: flex; margin: -6px 0 14px; }
+.strecken .arten button { min-height: 38px; padding: 0 14px; font-weight: 500; }
+.rekorde { padding-top: 14px; }
+.rekorde h3 { padding: 0 16px; }
+.rekorde .reihe { min-height: 50px; }
+.rekorde > p { padding: 10px 16px 12px; }
+.rekorde > h3 + .reihe { border-top: 0; }
+.fortschritt + .rekorde, .feld + .rekorde { margin-top: 12px; }
+.schritt h1 + .fortschritt, .schritt h1 + .rekorde { margin-top: 16px; }
+.fortschritt .kurve + .klein { margin-top: 10px; }
+.rekorde + .grosskarte { margin-top: 14px; }
+.abstand:not(:empty) { margin-top: 22px; }
+.kurve { margin-top: 10px; outline-offset: 6px; border-radius: 6px; }
+.kurve svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.kurve text { fill: var(--leise); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.kurve .gitter { stroke: var(--linie); }
+.kurve .zeiger { stroke: var(--leise); }
+.kurve .flaeche { fill: var(--tinte); opacity: 0.07; }
+.kurve .weg { fill: none; stroke: var(--tinte); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.kurve .spitze { fill: var(--tinte); stroke: var(--flaeche); stroke-width: 2.5; }
+.kurve.wartet .weg, .kurve.los .weg { stroke-dasharray: 1; }
+.kurve.wartet .weg { stroke-dashoffset: 1; }
+.kurve.wartet :is(.flaeche, .spitze) { opacity: 0; }
+.kurve.los .weg { animation: zeichnen 900ms var(--ruhig) both; }
+.kurve.los :is(.flaeche, .spitze) { animation: kurveda 400ms 600ms both; }
+@keyframes zeichnen { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes kurveda { from { opacity: 0; } }
 a.reihe, a.haupt { color: inherit; text-decoration: none; }
 a.haupt { color: var(--marmor); }
 .haupt.neben { margin-top: 14px; background: var(--fuell) !important; color: var(--tinte) !important; }

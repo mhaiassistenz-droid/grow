@@ -5,6 +5,7 @@
    Lager.hole(tab, teile)     eine eigene Zeile · Lager.alle(tab) alle Zeilen einer Tabelle
    Lager.sichere(tab, zeile)  speichert und schickt ab. Die Zeile darf dafür direkt geändert werden
    Lager.abgleich()           holt Neues und schickt Offenes, läuft auch von selbst
+   Lager.freund(was, daten)   Anfrage schicken, beantworten, Freundschaft beenden. Braucht Netz, wirft nie · Lager.anfragen() die offenen
    Lager.halt(an)             solange ein Bogen offen ist, wird nur geschickt, damit sich unter den Fingern nichts ändert
    Bilder: neuesMedium(blob, typ, ordner) → Pfad · mediumUrl(pfad) · umziehen(von, ordner) · wegMit(pfad) */
 
@@ -23,7 +24,7 @@ const Lager = (() => {
   for (const t of Object.keys(TAB)) TAB[t] = { schluessel: TAB[t][0].split(','), spalten: [...TAB[t][0].split(','), ...TAB[t][1].split(','), 'stand'] };
   const schluessel = (tab, z) => `${tab}|${TAB[tab].schluessel.map((k) => z[k]).join('|')}`;
 
-  let ich = null, idb = null, version = 0, haltAn = false, zustand = 'neu', zuletzt = 0, melde = () => {};
+  let ich = null, idb = null, version = 0, haltAn = false, zustand = 'neu', zuletzt = 0, gruppeNr = 0, melde = () => {};
   let zeilen = new Map(), raus = new Map(), basis = new Map(), hoch = new Map(), fremd = new Map(), merk = new Map();
   const urls = new Map(), imKopf = new Map();   // Adressen für Bilder · Dateien, falls das Handy sie nicht speichern konnte
 
@@ -127,14 +128,15 @@ const Lager = (() => {
   const tagText = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const tagVor = (n) => { const d = jetzt(); d.setDate(d.getDate() - n); return tagText(d); };
 
-  async function holenTab(tab, neu) {
-    let ab = merk.get(`ab|${tab}`), anders = false;
+  // ganz = Menge: noch einmal alles holen und darin sammeln, was es für mich gibt
+  async function holenTab(tab, neu, ganz) {
+    let ab = ganz ? null : merk.get(`ab|${tab}`), anders = false;
     for (;;) {
       let f = db.from(tab).select('*').order('geaendert_am').limit(1000);
       if (!GEMEINSAM.includes(tab)) f = f.eq('konto', ich);
       if (ab) f = f.gte('geaendert_am', ab);
       const l = pruefe(await f);
-      for (const s of l) anders = nimm(tab, s, neu) || anders;
+      for (const s of l) { anders = nimm(tab, s, neu) || anders; if (ganz) ganz.add(schluessel(tab, s)); }
       if (l.length) { const letzte = l.at(-1).geaendert_am, weiter = l.length === 1000 ? letzte : new Date(Date.parse(letzte) - 5000).toISOString(); if (l.length === 1000 && weiter === ab) throw new Error('hängt'); ab = weiter; merk.set(`ab|${tab}`, ab); neu.push(['merk', `ab|${tab}`, ab]); }
       if (l.length < 1000) return anders;
     }
@@ -150,24 +152,51 @@ const Lager = (() => {
   }
   const ZIELFELDER = 'id,konto,art,ab,text,soll,einheit,ist,ok,nr';
   async function holenGruppe(neu) {
-    const gestern = tagVor(1), heute = tagVor(0);
-    const [leute, staende, storys, eintraege, ziele] = (await Promise.all([
+    const gestern = tagVor(1), heute = tagVor(0), nr = ++gruppeNr;
+    const [leute, staende, storys, eintraege, ziele, anfragen] = (await Promise.all([
       db.from('app_profile').select('id,name,bild,gym_teilen,mails,erstellt_am'), db.rpc('app_staende'),
       db.from('app_storys').select('id,konto,art,text,medium,am').neq('konto', ich).eq('geloescht', false).order('am'),
       db.from('app_eintraege').select('konto,tag,feld,inhalt').neq('konto', ich).gte('tag', gestern).lte('tag', heute),
-      db.from('app_ziele').select(ZIELFELDER).neq('konto', ich).eq('art', 'tag').gte('ab', gestern).lte('ab', heute)])).map(pruefe);
-    const gruppe = { leute: leute.map((p) => ({ ...p, ...staende.find((s) => s.konto === p.id) })), storys };
+      db.from('app_ziele').select(ZIELFELDER).neq('konto', ich).eq('art', 'tag').gte('ab', gestern).lte('ab', heute), db.rpc('app_freund_anfragen_offen')])).map(pruefe);
+    if (nr !== gruppeNr || !leute.some((p) => p.id === ich)) return false;   // eine ältere Antwort überschreibt keine neuere
+    const gruppe = { leute: leute.map((p) => ({ ...p, ...staende.find((s) => s.konto === p.id) })), storys, anfragen };
     let anders = nimmTage(leute.map((p) => p.id).filter((p) => p !== ich), gestern, heute, eintraege, ziele, neu);
     if (kanon(gruppe) !== kanon(merk.get('gruppe') || null)) { merk.set('gruppe', gruppe); neu.push(['merk', 'gruppe', gruppe]); anders = true; }
     return anders;
   }
+  /* Ändert sich der Freundeskreis, passt „nur Neues holen“ für Threads nicht mehr: Von neuen Freunden kommt Altes dazu, von früheren
+     fällt etwas weg. Dann wird einmal alles geholt, und was nicht mehr dabei ist, verschwindet auch von diesem Gerät. */
+  const kreis = () => (merk.get('gruppe')?.leute || []).map((p) => p.id).sort().join();
+  async function raeumeAuf(da, neu) {
+    const kenne = new Set([ich, ...merk.get('gruppe').leute.map((p) => p.id)]), vorher = neu.length;
+    for (const [k, z] of zeilen) {
+      const tab = k.split('|')[0];
+      if (GEMEINSAM.includes(tab) && !da.has(k) && !raus.has(k)) { zeilen.delete(k); basis.delete(k); neu.push(['zeilen', k]); }
+    }
+    for (const [k, r] of raus) {   // ungesendeter Ordner in einem verschwundenen Thread: würde nie angenommen. Beiträge darin bleiben, ohne Ordner
+      const o = zeilen.get(k);
+      if (r.tab !== 'app_ordner' || zeilen.has(`app_threads|${o?.thread}`)) continue;
+      raus.delete(k); zeilen.delete(k); notiere(k); neu.push(['raus', k], ['zeilen', k]);
+      for (const [b, z] of zeilen) if (o && b.startsWith('app_beitraege|') && z.ordner === o.id) { z.ordner = null; sichere('app_beitraege', z); }
+    }
+    for (const k of [...fremd.keys()]) if (!kenne.has(k.split('|')[0])) { fremd.delete(k); neu.push(['fremd', k]); }
+    for (const [pfad, u] of urls) if (!kenne.has(pfad.split('/')[0])) { if (u.startsWith('blob:')) URL.revokeObjectURL(u); urls.delete(pfad); }
+    const pfade = await new Promise((gut) => { try { const q = idb.transaction('medien').objectStore('medien').getAllKeys(); q.onsuccess = () => gut(q.result); q.onerror = () => gut([]); } catch { gut([]); } });
+    for (const pfad of pfade) if (!kenne.has(pfad.split('/')[0])) neu.push(['medien', pfad]);
+    return neu.length > vorher;
+  }
   async function holen() {
-    const neu = [], l = await Promise.allSettled([...Object.keys(TAB).map((t) => holenTab(t, neu)), holenGruppe(neu)]), fehler = l.find((x) => x.status === 'rejected');
+    const neu = [], stand = kreis(), ganz = stand !== merk.get('kreis') && new Set(), l = await Promise.allSettled([...Object.keys(TAB).map((t) => holenTab(t, neu, GEMEINSAM.includes(t) && ganz)), holenGruppe(neu)]), fehler = l.find((x) => x.status === 'rejected');
+    let geraeumt = false;
+    if (!fehler && merk.get('gruppe')) {
+      if (ganz) { geraeumt = await raeumeAuf(ganz, neu); merk.set('kreis', stand); neu.push(['merk', 'kreis', stand]); }
+      if (kreis() !== stand) nochmal = true;   // hat sich gerade eben geändert: gleich noch eine Runde
+    }
     if (!fehler && !merk.get('voll')) { merk.set('voll', true); neu.push(['merk', 'voll', true]); }
     version++;
     await schreibe(neu);   // auch wenn das Netz mittendrin weg war: was schon da ist, bleibt da
     if (fehler) throw fehler.reason;
-    return l.some((x) => x.value);
+    return geraeumt || l.some((x) => x.value);
   }
   async function schicke(tab, ks) {
     const z = ks.map((k) => structuredClone({ ...kopie(tab, zeilen.get(k)), vorher: raus.get(k).vorher ?? null })), a = await db.from(tab).upsert(z, { onConflict: TAB[tab].schluessel.join(','), defaultToNull: false }).select([...TAB[tab].schluessel, 'stand'].join(','));
@@ -326,13 +355,25 @@ const Lager = (() => {
     voll: () => !!merk.get('voll'), version: () => version, halt: (an) => { haltAn = an; if (!an) abgleich(); }, beiNeuem: (f) => { melde = f; },
     offen: () => raus.size + hoch.size, fehler: () => [...raus.values(), ...hoch.values()].filter((r) => r.fehler).length, zustand: () => zustand, zuletzt: () => zuletzt,
     merke: (k, w) => { merk.set(k, w); return schreibe([['merk', k, w]]); }, gemerkt: (k) => merk.get(k),
-    leute: () => merk.get('gruppe')?.leute || [], storys: () => merk.get('gruppe')?.storys || [], fremd: (konto, tag) => fremd.get(`${konto}|${tag}`),
+    leute: () => merk.get('gruppe')?.leute || [], anfragen: (art) => (merk.get('gruppe')?.anfragen || []).filter((a) => a.art === art), storys: () => merk.get('gruppe')?.storys || [], fremd: (konto, tag) => fremd.get(`${konto}|${tag}`),
     async ladeTage(konto, von, bis) {
       const [e, z] = (await Promise.all([db.from('app_eintraege').select('konto,tag,feld,inhalt').eq('konto', konto).gte('tag', von).lte('tag', bis), db.from('app_ziele').select(ZIELFELDER).eq('konto', konto).eq('art', 'tag').gte('ab', von).lte('ab', bis)])).map(pruefe), neu = [];
       const anders = nimmTage([konto], von, bis, e, z, neu); if (anders) version++; schreibe(neu); return anders;
     },
-    // Gewicht und Formbilder einer Person aus der Gruppe, leer, wenn sie nicht teilt
-    async koerper(konto) { const [g, f] = (await Promise.all([db.from('app_gewicht').select('tag,inhalt').eq('konto', konto).eq('geloescht', false).order('tag'), db.from('app_form').select('monat,tag,bild').eq('konto', konto).eq('geloescht', false).order('monat')])).map(pruefe); return { gewicht: g, form: f }; },
+    // was = anfragen {p_email} · antwort {p_konto, p_ja} · weg {p_konto}. Gibt ein Wort zurück, die Texte dazu stehen in app.js (FREUND)
+    async freund(was, daten) {
+      let s;
+      try { s = pruefe(await db.rpc(`app_freund_${was}`, daten)); } catch (f) { return f === NETZ ? 'netz' : 'sonst'; }
+      const neu = [];
+      await holenGruppe(neu).catch(() => {}); version++; await schreibe(neu);
+      abgleich();   // danach die Threads
+      return s === false ? 'weg' : typeof s === 'string' ? s : 'ok';
+    },
+    // Schlüssel für den Einladungslink, null ohne Netz
+    einladung: async () => { try { return pruefe(await db.rpc('app_einladung')); } catch { return null; } },
+    // Gewicht, Formbilder und Trainings eines Freundes, leer, wenn sie nicht teilt. Bleibt nicht auf dem Gerät. Die Kurven brauchen immer alle Trainings
+    async koerper(konto) { const [g, f, t] = (await Promise.all([db.from('app_gewicht').select('tag,inhalt').eq('konto', konto).eq('geloescht', false).order('tag'), db.from('app_form').select('monat,tag,bild').eq('konto', konto).eq('geloescht', false).order('monat'),
+      db.from('app_trainings').select('tag,inhalt').eq('konto', konto).eq('geloescht', false).order('tag', { ascending: false }).limit(1000)])).map(pruefe); return { gewicht: g, form: f, trainings: t }; },
     async profil(felder) {
       const a = await db.from('app_profile').update(felder).eq('id', ich);
       if (a.error) throw a.error;

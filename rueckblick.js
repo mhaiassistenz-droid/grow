@@ -125,11 +125,11 @@ function grossKarte(x, a, titel, s, nicht) {
 }
 const TITEL = { woche: () => 'Deine Woche', monat: (x) => `Dein ${x.name}`, jahr: (x) => `Dein Jahr ${x.name}` };
 const RUECK = { woche: ['Wochenrückblick', ['morgen 20 Uhr', 'heute 20 Uhr', 'gestern'], 5, 'Wochenziele'], monat: ['Monatsrückblick', ['zum 3., 20 Uhr', 'zum 3., 20 Uhr', 'am 1.'], 20, 'Monatsziele'], jahr: ['Jahresrückblick', ['zum 7. Januar, 20 Uhr', 'zum 7. Januar, 20 Uhr', 'am 1. Januar'], 200, 'Jahresziele'] };
-const schrittZahl = (art) => (art === 'jahr' ? 6 : 7) + BOEGEN[art].length;
+const schrittZahl = (x) => (x.art === 'jahr' ? 6 : 7) + (bogen(x.key, 'stand')?.fort ?? hatFortschritt(x) ? 1 : 0) + BOEGEN[x.art].length;
 // Dran ist er am Sonntag, am 1. oder an Neujahr. Danach heißt die Karte „fehlt noch“, wie beim Abendreport.
 const rueckKarten = () => offeneRueck().map((x) => {
   const s = bogen(x.key, 'stand')?.schritt || 0, [name, [amTag, danach, wann]] = RUECK[x.art], heuteDran = plusTage(x.bis, x.art === 'woche' ? 0 : 1) === heute_();
-  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x.art)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, heuteDran ? `${x.name}. Heute dran, nachholen geht bis ${amTag}.` : `${x.name}. Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
+  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, heuteDran ? `${x.name}. Heute dran, nachholen geht bis ${amTag}.` : `${x.name}. Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
 });
 // Learnings zur Auswahl: Woche aus den Tagen, Monat aus den Wochen, Jahr aus den Monaten. Fehlen die, dann aus den Tagen.
 function lernListe(x, a) {
@@ -148,10 +148,30 @@ function koerperSchritt(x) {
   return [h('h1', null, 'Deine Physik'), !hier && h('p', null, davor ? `Zeit für ein neues. Dein letztes ist vom ${kurzDatum(davor.tag)}.` : 'Mach heute dein erstes. Nächsten Monat siehst du hier den Unterschied.'), bilder.length > 0 && h('div', { class: 'formbilder' }, bilder.map((f) => h('figure', null, medium({ art: 'bild', pfad: f.bild }), h('figcaption', null, monatName(f.monat))))), link(hier ? 'In der Gym-App ändern' : 'In der Gym-App hochladen')];
 }
 
+/* Stärker geworden? Bestleistungen gehören zur Woche, die Kurven zu Monat und Jahr */
+const rekorde = (von, bis) => { const w = meineGymWerte(); return Kraft.bestleistungen(w.tr, w.kg, +datum(von), +datum(plusTage(bis, 1))); };
+function rekordKarte(l) {
+  if (!l.length) return null;
+  return h('section', { class: 'gruppe rekorde', style: farbe('sport') }, h('h3', null, l.length > 1 ? 'Neue Bestleistungen' : 'Neue Bestleistung'),
+    l.slice(0, 3).map((r) => h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, r.name, (r.u.art === 'zeit' || r.davor.kg <= r.satz.kg) && h('small', null, `vorher ${Kraft.satzText(r.davor, r.u)}`)), h('span', { class: 'zahl gemaltzahl' }, Kraft.satzText(r.satz, r.u)))), l.length > 3 && h('p', { class: 'klein leise' }, `und ${l.length - 3} weitere`));
+}
+function fortschrittVon(x) { const w = meineGymWerte(), von = +datum(x.von), bis = +datum(plusTage(x.bis, 1)); return { kraft: Kraft.zuwachs(w.kraft, von, bis), kg: Kraft.gewicht(w.wiegen, von, bis), l: rekorde(x.von, x.bis) }; }
+const hatFortschritt = (x) => { if (x.art === 'woche') return false; const f = fortschrittVon(x); return !!(f.kraft || f.kg || f.l.length); };
+function fortschrittKarten(x) {
+  const { kraft, kg, l } = fortschrittVon(x), vor = nachbar(x, -1).name, karte = (k, gross, satz, gut, punkte, name, format) => h('section', { class: 'fortschritt' }, h('h3', null, name), grosseZahl(gross), h('p', { class: gut ? 'besser' : null }, satz), punkte.length > 1 && kurve(`${x.key}|${k}`, punkte, { name, format, hoch: 130 }));
+  return [
+    kraft && karte('kraft', mitPlus(kraft.v, '%'), kraft.erster ? 'seit deinem ersten Training' : `gegenüber ${x.art === 'monat' ? `Ende ${vor}` : vor}`, kraft.v >= 0.05, kraft.punkte, 'Stärke', (v) => mitPlus(v, '%')),
+    kg && karte('gewicht', kg.punkte.length > 1 ? mitPlus(kg.diff, 'kg') : `${zahl(kg.jetzt)} kg`, kg.punkte.length > 1 ? `von ${zahl(kg.start)} auf ${zahl(kg.jetzt)} kg` : 'Einmal gewogen', false, kg.punkte, 'Gewicht', (v) => `${zahl(v)} kg`),
+    rekordKarte(l),
+  ];
+}
+const fortschrittTitel = (x) => { const { kraft, kg } = fortschrittVon(x), wann = x.art === 'monat' ? `im ${x.name}` : x.name; return kraft?.v >= 0.05 ? 'Stärker geworden' : kraft ? `Deine Kraft ${wann}` : kg ? `Dein Gewicht ${wann}` : 'Neue Bestleistung'; };
+
 /* ---------- Der Bogen ---------- */
 function rueckblick(x) {
   const { art } = x, a = werte(x), vor = nachbar(x, -1), av = start() && start() <= plusTage(vor.von, Math.floor(abstand(vor.von, vor.bis) / 2)) && werte(vor), nach = nachbar(x, 1), monatJetzt = raum('monat', abFuer('monat', x.bis)), jahrJetzt = raum('jahr', abFuer('jahr', x.bis));
   const st = bogenOffen(x.key, 'stand', () => ({ schritt: 0, learning: '', story: true, grund: '', was: '', lief: '', vergleich: {} })), sichern = () => bogenMerke(x.key, 'stand', st);
+  st.fort ??= hatFortschritt(x);   // bleibt so, auch wenn später Trainings nachkommen, sonst verrutscht der gemerkte Schritt
   const [, , mal, zielWort] = RUECK[art], danach = art === 'woche' ? 'nächste Woche' : nach.name, { schwach } = zielListen(a), [meist, , , wenig] = rang(a), luft = luftFuer(art), eigene = () => ziele_(art, x.ab), neue = () => ziele_(art, nach.ab);
   const { f, inhalt, weiter, zurueck, stand, bandAuf, schliessen } = buehne(RUECK[art][0], art === 'jahr' ? 'nacht' : 'hell', luft), kopf = (t, p) => [h('h1', null, t), p && h('p', null, p)];
   const gewaehlt = (namen, k) => { const ort = h('div'), malen = () => setze(ort, auswahl(namen, st[k], (w) => { st[k] = w; sichern(); malen(); })); malen(); return ort; };
@@ -162,7 +182,8 @@ function rueckblick(x) {
   const schritte = [
     ['Rückblick', () => [...kopf(TITEL[art](x), `${art === 'woche' ? `${x.name}. ` : ''}${prozent(a)} % geschafft${av && av.da ? `, ${art === 'woche' ? 'letzte Woche' : art === 'monat' ? `im ${vor.name}` : vor.name} waren es ${prozent(av)} %` : ''}.`), bau(x, a), zaehlung(a), h('p', { class: 'klein mitteltext' }, `${mehr(a.reports, 'Report', 'Reports')}, ${mehr(a.perfekt, 'perfekter Tag', 'perfekte Tage')}, ${mehr(zahl(a.seiten), 'Seite', 'Seiten')} gelesen`)]],
     ['Rückblick', () => [...kopf('Deine eigenen Ziele', 'Gleiche Ziele sind zusammengezählt.'), zielZaehlung(a), schwach && h('div', { class: 'gruppe damals', style: `margin-top:22px;${farbe('ziele')}` }, h('p', null, `„${schwach.t}“ blieb am öftesten liegen. Woran lag es?`), gewaehlt(['Keine Zeit', 'Vergessen', 'Zu viel auf einmal', 'Nicht mehr wichtig'], 'grund'), h('p', null, 'Was machst du damit?'), gewaehlt(['Behalten', 'Kleiner machen', 'Streichen'], 'was'))]],
-    ['Rückblick', () => [grossKarte(x, a, 'Am meisten geschafft', meist, false), grossKarte(x, a, 'Am meisten ausgelassen', wenig, true)]],
+    ['Rückblick', () => [art === 'woche' && rekordKarte(rekorde(x.von, x.bis)), grossKarte(x, a, 'Am meisten geschafft', meist, false), grossKarte(x, a, 'Am meisten ausgelassen', wenig, true)]],
+    st.fort && ['Körper', () => (hatFortschritt(x) ? [h('h1', null, fortschrittTitel(x)), fortschrittKarten(x)] : kopf('Dein Körper', 'Hier steht nichts mehr, weil die Einträge in der Gym-App gelöscht sind.'))],
     art !== 'jahr' && ['Körper', () => koerperSchritt(x)],
     ['Abhaken', () => [...kopf(`Deine ${zielWort}`, art === 'jahr' ? 'Hak ab, was du geschafft hast.' : `Je ${WERT[art]} Punkte, bei Mengen anteilig.`), h('div', { style: farbe(art) }, zielListe(art, x.ab, 'Noch etwas geschafft?')),
       art !== 'woche' && v.selbst && vorsatzFrage(`Dein Vorsatz für ${x.name}`, v.selbst, art === 'monat' ? lief('woche', x.von, x.bis) : lief('monat', x.von, x.bis)),
@@ -205,6 +226,7 @@ function bogenSeite(x) {
   const a = werte(x), st = bogen(x.key, 'stand') || {}, [meist, , , wenig] = rang(a), g = ziele_(x.art, x.ab), eintragZeile = (t, text, m) => h('div', { class: 'eintrag', style: farbe(x.art) }, h('div', null, h('span', { class: 'mitte' }, t)), text || !m?.length ? h('p', { class: text ? null : 'leise' }, text || 'Übersprungen') : null, medien(m));
   return [
     h('header', { class: 'kopf' }, h('div', null, h('p', null, RUECK[x.art][0]), h('h1', null, x.name)), siegel(x)), bau(x, a, true), h('p', { class: 'leise klein mitteltext' }, `${prozent(a)} % geschafft. Am meisten ${meist.name}, am wenigsten ${wenig.name}.`), zaehlung(a),
+    x.art === 'woche' ? h('div', { class: 'abstand' }, rekordKarte(rekorde(x.von, x.bis))) : hatFortschritt(x) && abschnitt(fortschrittTitel(x), null, fortschrittKarten(x)),
     g.length > 0 && abschnitt(RUECK[x.art][3], null, h('div', { class: 'gruppe', style: farbe(x.art) }, g.map(zielZeile))),
     abschnitt('Dein Bogen', nurIch(), h('div', { class: 'gruppe' }, st.learning && eintragZeile('Bestes Learning', st.learning), BOEGEN[x.art].map((id) => { const b = bogen(x.key, id); return id === 'brief' && b?.text && briefZu(x) ? eintragZeile(FRAGEN.brief, `Bleibt zu bis zum 1. Januar ${Number(x.name) + 2}.`) : eintragZeile(frageText(id, x), b?.text?.trim(), b?.m); }))),
   ];

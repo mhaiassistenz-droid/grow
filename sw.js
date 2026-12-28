@@ -1,7 +1,7 @@
 // Wie beim Gym-Trainer: Die App startet sofort aus der Kopie auf dem Handy. Neues wird im Hintergrund geholt
 // und nur komplett übernommen, danach lädt sich die Seite einmal neu.
 const CACHE = 'grow';
-const DATEIEN = ['./', 'index.html', 'style.css', 'konto.css', 'zugang.js', 'konto.js', 'bausteine.js', 'lager.js', 'rueckblick.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const DATEIEN = ['./', 'index.html', 'style.css', 'konto.css', 'zugang.js', 'konto.js', 'bausteine.js', 'lager.js', 'kraft.js', 'rueckblick.js', 'app.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 const FEST = ['supabase-2.121.0.js'];   // groß und mit Version im Namen: nur laden, wenn sie noch fehlt
 const hole = async (d) => {
   const r = await fetch(`${d}?${Date.now()}`, { cache: 'no-store' }); // Zeitstempel, damit kein Zwischenspeicher antwortet

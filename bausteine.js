@@ -18,7 +18,7 @@ const setze = (n, ...kinder) => { n.replaceChildren(...sauber(kinder)); return n
 const roh = (html) => { const t = document.createElement('template'); t.innerHTML = html; return t.content.firstElementChild; };   // nur für feste Zeichnungen, nie für Eingaben
 const ruhig = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PFADE = {
-  haken: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', plus: '<path d="M12 5v14M5 12h14"/>', zu: '<path d="M6 6l12 12M18 6 6 18"/>', rechts: '<path d="m9 5 7 7-7 7"/>', links: '<path d="m15 5-7 7 7 7"/>',
+  haken: '<path d="m5 12.5 4.5 4.5L19 7.5"/>', teilen: '<path d="M12 15V4m0 0L8 8m4-4 4 4M7 11H6a2 2 0 0 0-2 2v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a2 2 0 0 0-2-2h-1"/>', plus: '<path d="M12 5v14M5 12h14"/>', zu: '<path d="M6 6l12 12M18 6 6 18"/>', rechts: '<path d="m9 5 7 7-7 7"/>', links: '<path d="m15 5-7 7 7 7"/>',
   schloss: '<rect x="5" y="11" width="14" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>', leute: '<circle cx="9" cy="8.5" r="3.3"/><path d="M3 19.5c.4-3.600 2.700-5.500 6-5.500s5.600 1.900 6 5.500M15.500 5.500a3.300 3.300 0 0 1 0 6M17.500 14.300c2 .7 3.200 2.500 3.500 5.200"/>',
   person: '<circle cx="12" cy="8" r="3.800"/><path d="M4.500 20.500c.5-4.200 3.300-6.500 7.500-6.500s7 2.300 7.500 6.500"/>', ziel: '<circle cx="12" cy="12" r="8.800"/><path d="m8 12.300 2.800 2.800L16 9.500"/>', tempel: '<path d="M3 9.500 12 4l9 5.500zM5.500 12v6M9.800 12v6M14.200 12v6M18.500 12v6M3 20.500h18"/>',
   stele: '<path d="M5.500 20.500V8.500L12 4l6.500 4.500v12zM9 12h6M9 15.500h4"/>',
@@ -106,6 +106,40 @@ function himmel(p) {
   return n;
 }
 const hochzaehlen = (n, bis, vor = '') => { if (ruhig) { n.textContent = `${vor}${bis}`; return; } const t0 = performance.now(), lauf = (t) => { const x = Math.min(1, (t - t0) / 900); n.textContent = `${vor}${Math.round(bis * (1 - (1 - x) ** 3))}`; if (x < 1) requestAnimationFrame(lauf); }; requestAnimationFrame(lauf); };
+/* ---------- Kurve, dieselbe wie in der Gym-App ---------- */
+// Runde Schritte für die Achse, drei bis fünf Linien
+// fein = kleinster Schritt, den die Beschriftung noch zeigt
+function achse(min, max, fein = 0.1) {
+  if (max - min < 1e-9) { min -= 0.5; max += 0.5; }
+  const grob = Math.max((max - min) / 3, fein), p = 10 ** Math.floor(Math.log10(grob)), s = (p < 1 ? [1, 2, 5, 10] : [1, 2, 2.5, 5, 10]).map((x) => x * p).find((x) => x >= grob - 1e-9), l = [];
+  for (let k = Math.floor(min / s + 1e-9); ; k++) { l.push(Math.round(k * s * 1000) / 1000); if (k * s >= max - 1e-9) break; }
+  if (l.length < 2) l.push(Math.round((l[0] + s) * 1000) / 1000);
+  return l;
+}
+const gezeichnet = new Set();   // jede Kurve zeichnet sich einmal je App-Start, nicht bei jedem Abgleich
+/* punkte = [{ t: Millisekunden, v: Zahl }], ab zwei. lies(p) bekommt den angetippten Punkt und null, wenn man loslässt.
+   Ins SVG kommen nur Zahlen und Daten, nie Namen: Die sind freier Text. */
+function kurve(id, punkte, { name, format, hoch = 176, lies, fein }) {
+  const W = Math.min(520, handy.clientWidth || innerWidth) - 72, H = hoch, o = 14, u = 26, werte = punkte.map((p) => p.v), st = achse(Math.min(...werte), Math.max(...werte), fein), re = Math.max(...st.map((s) => format(s).length)) * 7.4 + 14;
+  const t0 = punkte[0].t, t1 = punkte.at(-1).t, unten = H - u, x = (t) => (t1 === t0 ? (W - re) / 2 : 6 + ((t - t0) / (t1 - t0)) * (W - re - 10)), y = (v) => unten - ((v - st[0]) / (st.at(-1) - st[0])) * (unten - o), tag = (t) => new Date(t).toLocaleDateString('de-DE', { day: 'numeric', month: 'short' });
+  const weg = punkte.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)} ${y(p.v).toFixed(1)}`).join('');
+  const n = h('div', { class: 'kurve', role: 'img', tabindex: '0', 'aria-label': `${name}: von ${format(werte[0])} auf ${format(werte.at(-1))}, ${punkte.length} Punkte` }), s = roh(`<svg viewBox="0 0 ${W} ${H}" height="${H}" aria-hidden="true">${st.map((v) => `<path class="gitter" d="M0 ${y(v).toFixed(1)}H${(W - re + 6).toFixed(1)}"/><text x="${W}" y="${(y(v) + 4.5).toFixed(1)}" text-anchor="end">${format(v)}</text>`).join('')}<text x="0" y="${H - 4}">${tag(t0)}</text>${t1 - t0 > 864e5 ? `<text x="${(W - re + 6).toFixed(1)}" y="${H - 4}" text-anchor="end">${tag(t1)}</text>` : ''}<path class="flaeche" d="${weg}L${x(t1).toFixed(1)} ${unten}L${x(t0).toFixed(1)} ${unten}Z"/><path class="zeiger" d=""/><path class="weg" pathLength="1" d="${weg}"/><circle class="spitze" r="6"/></svg>`);
+  const spitze = s.querySelector('.spitze'), zeiger = s.querySelector('.zeiger');
+  let i = punkte.length - 1;
+  const auf = (k, aktiv) => { i = k; const p = punkte[k]; spitze.setAttribute('cx', x(p.t).toFixed(1)); spitze.setAttribute('cy', y(p.v).toFixed(1)); zeiger.setAttribute('d', aktiv ? `M${x(p.t).toFixed(1)} ${o}V${unten}` : ''); if (aktiv !== undefined) lies?.(aktiv ? p : null); };
+  auf(i);
+  const suche = (e) => { const f = s.getBoundingClientRect(), px = ((e.clientX - f.left) / f.width) * W; auf(punkte.reduce((a, p, k) => (Math.abs(x(p.t) - px) < Math.abs(x(punkte[a].t) - px) ? k : a), 0), true); }, ende = () => auf(punkte.length - 1, false);
+  s.addEventListener('pointerdown', suche); s.addEventListener('pointermove', (e) => { if (e.buttons || e.pointerType === 'mouse') suche(e); });
+  s.addEventListener('pointerleave', ende); s.addEventListener('pointercancel', ende); n.addEventListener('blur', ende);
+  n.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (d) { e.preventDefault(); auf(Math.max(0, Math.min(punkte.length - 1, i + d)), true); } });
+  n.append(s);
+  if (!ruhig && !gezeichnet.has(id) && 'IntersectionObserver' in window) {
+    n.classList.add('wartet');
+    const io = new IntersectionObserver((l) => { if (l.some((e) => e.isIntersecting)) { io.disconnect(); gezeichnet.add(id); n.classList.replace('wartet', 'los'); } }, { threshold: 0.35 });
+    io.observe(n);
+  }
+  return n;
+}
 /* ---------- Bedienelemente ---------- */
 const leseZahl = (t) => { const x = parseFloat(String(t).replace(',', '.')); return x > 0 ? Math.min(x, 99999) : 0; };
 const neuReihe = (platzhalter, dazu, erkenne) => {
