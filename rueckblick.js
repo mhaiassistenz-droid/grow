@@ -126,10 +126,14 @@ function grossKarte(x, a, titel, s, nicht) {
 const TITEL = { woche: () => 'Deine Woche', monat: (x) => `Dein ${x.name}`, jahr: (x) => `Dein Jahr ${x.name}` };
 const RUECK = { woche: ['Wochenrückblick', ['morgen 20 Uhr', 'heute 20 Uhr', 'gestern'], 5, 'Wochenziele'], monat: ['Monatsrückblick', ['zum 3., 20 Uhr', 'zum 3., 20 Uhr', 'am 1.'], 20, 'Monatsziele'], jahr: ['Jahresrückblick', ['zum 7. Januar, 20 Uhr', 'zum 7. Januar, 20 Uhr', 'am 1. Januar'], 200, 'Jahresziele'] };
 const schrittZahl = (x) => (x.art === 'jahr' ? 6 : 7) + (bogen(x.key, 'stand')?.fort ?? hatFortschritt(x) ? 1 : 0) + BOEGEN[x.art].length;
+// Was in dem Zeitraum am öftesten ausfiel, danach die Wochen-, Monats- oder Jahresziele, die noch offen sind
+const offenIn = (x) => [...werte(x).saeulen.filter((s) => s.n < s.von).sort((p, q) => (q.von - q.n) - (p.von - p.n)).slice(0, 3).map((s) => [`${s.k === 'ziele' ? 'Tagesziele' : s.name} ${s.von - s.n}-mal`, s.k]), ...ziele_(x.art, x.ab).filter((g) => anteil(g) < 1).map((g) => [g.text, x.art])];
 // Dran ist er am Sonntag, am 1. oder an Neujahr. Danach heißt die Karte „fehlt noch“, wie beim Abendreport.
 const rueckKarten = () => offeneRueck().map((x) => {
   const s = bogen(x.key, 'stand')?.schritt || 0, [name, [amTag, danach, wann]] = RUECK[x.art], heuteDran = plusTage(x.bis, x.art === 'woche' ? 0 : 1) === heute_();
-  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, heuteDran ? `${x.name}. Heute dran, nachholen geht bis ${amTag}.` : `${x.name}. Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
+  // Fehlt der letzte Abendreport noch, gehört er meistens in diesen Zeitraum und zählt erst mit, wenn er geschrieben ist
+  const tag = reportTag(), fehlt = tag >= x.von && tag <= x.bis && tag >= start() && !istFertig(tag) && (tag === heute_() ? ` Schreib zuerst den Abendreport, dann zählt ${wochentag(tag)} mit.` : ` Hol zuerst ${wochentag(tag)} nach, dann zählt er mit.`);
+  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, `${x.name}. ${heuteDran ? (fehlt ? '' : `Heute dran, nachholen geht bis ${amTag}.`) : `Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`}${fehlt || ''}`.replace('  ', ' '))), offenes(x.art === 'woche' ? `${heuteDran ? 'Diese' : 'Letzte'} Woche nicht gemacht` : `${x.art === 'monat' ? 'Im ' : ''}${x.name} nicht gemacht`, offenIn(x)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
 });
 // Learnings zur Auswahl: Woche aus den Tagen, Monat aus den Wochen, Jahr aus den Monaten. Fehlen die, dann aus den Tagen.
 function lernListe(x, a) {

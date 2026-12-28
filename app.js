@@ -53,7 +53,6 @@ function neuesZiel(art, ab, text, extra) {
   merkeZiel(x);
   return x;
 }
-const wegMitZiel = (x) => { x.geloescht = true; merkeZiel(x); };
 
 /* Zeiträume. ab = wie in der Datenbank: Sonntag der Woche, Erster des Monats, 1. Januar.
    Wochen gehen Montag bis Sonntag. Über Neujahr beginnt die Woche am 1. Januar und zählt trotzdem ganz. */
@@ -204,18 +203,25 @@ function zielReihe(x, nach) {
 }
 /* Liste, zu der man unten etwas dazuschreibt. reihen = Elemente, neu(text) legt an und gibt das neue Element zurück */
 const liste = (reihen, platzhalter, neu, erkenne = true) => { const g = h('div', { class: 'gruppe' }), unten = neuReihe(platzhalter, (t) => unten.before(neu(t)), erkenne); g.append(...reihen, unten); return g; };
-const entfernbar = (titel, info, weg) => { const r = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, titel, info && h('small', null, info)), h('button', { type: 'button', class: 'rund kreuz', 'aria-label': `${titel} entfernen`, onclick: () => { r.remove(); weg(); } }, z('zu', 'pfeil'))); return r; };
-function zielListe(art, ab, platz, nach) {
-  const g = liste([], platz, (t) => { const r = zielReihe(neuesZiel(art, ab, t), alle); setTimeout(() => nach?.()); return r; }), alle = () => { for (const r of g.children) r.malen?.(); nach?.(); };
-  g.prepend(...ziele_(art, ab).map((x) => zielReihe(x, alle)));
+const kreuz = (titel, weg) => h('button', { type: 'button', class: 'rund kreuz', 'aria-label': `${titel} entfernen`, onclick: weg }, z('zu', 'pfeil'));
+const entfernbar = (titel, weg) => { const r = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, titel), kreuz(titel, () => { r.remove(); weg(); })); return r; };
+// Ziel löschen: Die Reihe verschwindet sofort, kurz steht „Rückgängig“ da und bringt sie an dieselbe Stelle zurück
+function zielWeg(x, r, nach) {
+  const g = r.parentNode, davor = r.nextSibling;
+  r.remove(); x.geloescht = true; merkeZiel(x); nach?.();
+  hinweis('Ziel gelöscht', 'Rückgängig', () => { x.geloescht = false; merkeZiel(x); if (g.isConnected) g.insertBefore(r, davor?.parentNode === g ? davor : g.lastElementChild); else veraltet = true; nach?.(); neuZeichnen(); });
+}
+// weg = jede Reihe hat ein × zum Löschen. Im Report und im Rückblick wird nur abgehakt
+function zielListe(art, ab, platz, nach, weg) {
+  const reihe = (x) => { const r = zielReihe(x, alle); if (!weg) return r; const w = h('div', { class: 'wegbar' }, r, kreuz(x.text, () => zielWeg(x, w, alle))); w.malen = r.malen; return w; };
+  const g = liste([], platz, (t) => { const r = reihe(neuesZiel(art, ab, t)); setTimeout(() => nach?.()); return r; }), alle = () => { for (const r of g.children) r.malen?.(); nach?.(); };
+  g.prepend(...ziele_(art, ab).map(reihe));
   return g;
 }
 function planListe(art, ab, platz, nach) {
-  const r = (x) => entfernbar(x.text, x.soll ? `Ziel: ${zahl(x.soll)} ${x.einheit}` : x.von, () => { wegMitZiel(x); nach?.(); });
+  const r = (x) => { const n = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, x.text, (x.soll || x.von) && h('small', null, x.soll ? `Ziel: ${zahl(x.soll)} ${x.einheit}` : x.von)), kreuz(x.text, () => zielWeg(x, n, nach))); return n; };
   return liste(ziele_(art, ab).map(r), platz, (t) => { const n = r(neuesZiel(art, ab, t)); setTimeout(() => nach?.()); return n; });
 }
-// Ziele ändern oder löschen, für den Fall, dass man sich vertippt hat
-function zieleBearbeiten(art, ab, titel, danach) { blatt(titel, [h('div', { style: farbe(art === 'tag' ? 'ziele' : art) }, planListe(art, ab, 'Noch ein Ziel')), h('p', { class: 'leise klein', style: 'padding:10px 4px 0' }, 'Es zählen die ersten drei. Mit einer Zahl gibt es Teilpunkte.')], danach); }
 
 const sichtKnopf = (tag, k) => {
   const malen = () => { const zu = zeile(tag, k).nur_ich; setze(b, z(zu ? 'schloss' : 'leute'), zu ? 'Nur ich' : 'Freunde'); b.setAttribute('aria-label', zu ? 'Nur du siehst das. Tippen zum Teilen' : 'Freunde sehen das. Tippen, damit nur du es siehst'); };
@@ -230,24 +236,33 @@ const sichtKnopf = (tag, k) => {
 };
 
 /* ---------- Heute ---------- */
-const reportKarte = (titel, text, knopf, a) => h('section', { class: 'karte abend' }, himmel(0.1 + a * 0.9), maeander(a), h('div', null, h('h2', null, titel), h('p', null, text)), knopf && h('button', { type: 'button', class: 'haupt', onclick: report }, knopf));
+// Was noch offen ist, als kleine Schilder auf einer Karte. l = [[Text, Farbe]]
+const offenes = (titel, l) => l.length > 0 && h('div', { class: 'offenes' }, h('small', null, titel), h('div', null, l.slice(0, 5).map(([t, k]) => h('span', { style: farbe(k) }, h('i', { class: 'punkt' }), h('b', null, t))), l.length > 5 && h('span', null, `und ${l.length - 5} mehr`)));
+const offenAm = (tag) => [...SAEULEN.filter(([k], i) => k !== 'ziele' && !reihe_(tag)[i]).map(([k, name]) => [name, k]), ...ziele_('tag', tag).filter((x) => anteil(x) < 1).map((x) => [x.text, 'ziele'])];
+const reportKarte = (titel, text, knopf, a, mitte) => h('section', { class: 'karte abend' }, himmel(0.1 + a * 0.9), maeander(a), h('div', null, h('h2', null, titel), h('p', null, text)), mitte, knopf && h('button', { type: 'button', class: 'haupt', onclick: report }, knopf));
 const reportStand = (tag) => { const m = Lager.gemerkt('report'); return m?.tag === tag ? m : null; };
-function heute() {
-  const d = heute_(), gestern = gestern_(), acht = nachAcht(), l = () => ziele_('tag', d), zaehler = h('span');
-  let voll = reihe_(d).every((x) => x === 1);
-  const neu = () => { const w = reihe_(d), ganz = w.every((x) => x === 1); t.stelle(w); zaehler.textContent = `${geschafft(l())} von ${l().length}`; if (ganz && !voll) laub(); voll = ganz; };
-  const t = tempel(reihe_(d), wochentag(d), (k) => { if (k === 'ziele') { ziel.scrollIntoView({ behavior: ruhig ? 'auto' : 'smooth', block: 'center' }); return; } const i = eintrag(d, k); i.ok = !i.ok; if (k === 'sport') i.gymAb = !i.ok; merke(d, k); neu(); });
-  const ziel = h('div', { style: 'margin-top:30px' }, h('section', { class: 'abschnitt', style: `margin:0;${farbe('ziele')}` }, h('header', null, h('h2', null, 'Ziele'), h('div', { class: 'rechtsoben' }, zaehler, l().length > 0 && h('button', { type: 'button', class: 'sicht', 'aria-label': 'Ziele für heute bearbeiten', onclick: () => zieleBearbeiten('tag', d, 'Ziele für heute', () => zeige(true)) }, z('stift')))), zielListe('tag', d, 'Noch ein Ziel, z. B. 5 km laufen', neu)));
-  neu();
+// Steht auf dem Heute-Tab, und unter Ziele, wenn dort auch ein Rückblick wartet. offen = der Report ist gerade dran
+function abendKarte() {
+  const d = heute_(), gestern = gestern_(), acht = nachAcht();
   const offen = !istFertig(reportTag()) && (acht || (start() && gestern >= start())), stand = reportStand(reportTag()), a = stand ? stand.schritt / 5 : 0;
   const bis = () => { const m = 1200 - jetzt().getHours() * 60 - jetzt().getMinutes(); return [Math.floor(m / 60) && mehr(Math.floor(m / 60), 'Stunde', 'Stunden'), m % 60 && mehr(m % 60, 'Minute', 'Minuten')].filter(Boolean).join(' und '); };
   const karte = acht && istFertig(d) ? reportKarte(`${wochentag(d)} ist geschrieben`, 'Weiter geht es morgen um 20 Uhr. Bis dahin kannst du noch etwas ändern.', 'Noch mal öffnen', 1)
     : acht ? reportKarte('Abendreport', stand ? `Du bist bei Schritt ${stand.schritt + 1} von 5.` : `15 Minuten. Tag durchgehen, danach Ziele für ${wochentag(plusTage(d, 1))}.`, stand ? 'Weitermachen' : 'Beginnen', a)
-      : offen ? reportKarte(`${wochentag(gestern)} fehlt noch`, `Du kannst ihn bis heute 20 Uhr nachholen. Danach ist er zu${flamme() ? ' und deine Flamme aus' : ''}.`, stand ? 'Weitermachen' : `${wochentag(gestern)} nachholen`, a)
+      : offen ? reportKarte(`${wochentag(gestern)} fehlt noch`, `Du kannst ihn bis heute 20 Uhr nachholen. Danach ist er zu${flamme() ? ' und deine Flamme aus' : ''}.`, stand ? 'Weitermachen' : `${wochentag(gestern)} nachholen`, a, offenes(`Am ${wochentag(gestern)} nicht gemacht`, offenAm(gestern)))
         : h('section', { class: 'karte flach' }, h('div', null, h('h2', null, 'Abendreport'), h('p', null, `Öffnet um 20 Uhr, in ${bis()}. Säulen und Ziele kannst du jetzt schon abhaken.`), istFertig(gestern) && h('button', { type: 'button', class: 'textknopf', style: 'margin-top:10px', onclick: report }, `${wochentag(gestern)} noch mal öffnen`)));
+  return { offen, karte };
+}
+function heute() {
+  const d = heute_(), l = () => ziele_('tag', d), zaehler = h('span');
+  let voll = reihe_(d).every((x) => x === 1);
+  const neu = () => { const w = reihe_(d), ganz = w.every((x) => x === 1); t.stelle(w); zaehler.textContent = `${geschafft(l())} von ${l().length}`; if (ganz && !voll) laub(); voll = ganz; };
+  const t = tempel(reihe_(d), wochentag(d), (k) => { if (k === 'ziele') { ziel.scrollIntoView({ behavior: ruhig ? 'auto' : 'smooth', block: 'center' }); return; } const i = eintrag(d, k); i.ok = !i.ok; if (k === 'sport') i.gymAb = !i.ok; merke(d, k); neu(); });
+  const ziel = h('div', { style: 'margin-top:30px' }, h('section', { class: 'abschnitt', style: `margin:0;${farbe('ziele')}` }, h('header', null, h('h2', null, 'Ziele'), h('div', { class: 'rechtsoben' }, zaehler)), zielListe('tag', d, 'Noch ein Ziel, z. B. 5 km laufen', neu, true)));
+  neu();
+  const { offen, karte } = abendKarte();
   const plan = !trainings(d) && geplant(d);
   return [
-    h('div', { class: `tageslicht ${acht ? 'abends' : ''}`, 'aria-hidden': 'true' }),
+    h('div', { class: `tageslicht ${nachAcht() ? 'abends' : ''}`, 'aria-hidden': 'true' }),
     h('header', { class: 'kopf' }, h('div', null, h('p', null, `${wochentag(d)}, ${kurzDatum(d)}`), h('h1', null, 'Heute')), h('button', { type: 'button', 'aria-label': `${flamme()} Tage Flamme`, onclick: () => geh('profil') }, flammeZahl(flamme(), 1.05))),
     rueckKarten(),
     offen ? [karte, t] : [t, karte],   // was gerade dran ist, steht oben
@@ -258,12 +273,12 @@ function heute() {
 
 /* ---------- Ziele ---------- */
 function ziele() {
-  const d = heute_(), morgen = plusTage(d, 1), sonntag = abFuer('woche', d), offen = offeneRueck();
+  const d = heute_(), morgen = plusTage(d, 1), sonntag = abFuer('woche', d), offen = offeneRueck(), abend = offen.length > 0 && abendKarte();
   const block = (art, titel, info, platz) => {
     const x = raum(art, abFuer(art, d)), l = () => ziele_(art, x.ab), n = h('span'), strich = h('i'), v = bogen(x.key, 'vorsatz')?.text, g = h('section', { class: 'abschnitt', style: farbe(art) }), neu = () => { n.textContent = `${geschafft(l())} von ${l().length}`; g.style.setProperty('--a', schnitt(l())); }, danach = ziele_(art, nachbar(x, 1).ab);
-    g.append(...sauber([h('header', null, h('h2', null, titel), h('div', { class: 'rechtsoben' }, n, l().length > 0 && h('button', { type: 'button', class: 'sicht', 'aria-label': `${titel} bearbeiten`, onclick: () => zieleBearbeiten(art, x.ab, titel, () => zeige(true)) }, z('stift')))),
+    g.append(...sauber([h('header', null, h('h2', null, titel), h('div', { class: 'rechtsoben' }, n)),
       art !== 'woche' && h('button', { type: 'button', class: `vorsatz${v ? '' : ' leer'}`, onclick: () => vorsatzBlatt(x) }, h('small', null, 'Vorsatz'), v || 'Ein Satz, an den du dich halten willst'),
-      h('div', { class: 'strich dick' }, strich), zielListe(art, x.ab, platz, neu), h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
+      h('div', { class: 'strich dick' }, strich), zielListe(art, x.ab, platz, neu, true), h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
       danach.length > 0 && h('div', { class: 'danach' }, h('h3', null, art === 'woche' ? 'Nächste Woche' : art === 'monat' ? monatName(nachbar(x, 1).ab) : nachbar(x, 1).name), planListe(art, nachbar(x, 1).ab, 'Noch ein Ziel'))]));
     neu();
     return g;
@@ -271,7 +286,7 @@ function ziele() {
   const rest = abstand(d, raum('monat', abFuer('monat', d)).bis);
   return [
     h('header', { class: 'kopf' }, h('div', null, h('h1', null, 'Ziele'), h('p', { style: 'margin-top:4px' }, 'Mit Zahl gibt es Teilpunkte: „10 Seiten lesen“'))),
-    rueckKarten(),
+    rueckKarten(), abend?.offen && abend.karte,
     h('section', { class: 'abschnitt', style: farbe('ziele') }, h('header', null, h('h2', null, wochentag(morgen)), h('span', null, 'morgen')), planListe('tag', morgen, 'Ziel für morgen')),
     block('woche', 'Diese Woche', bogen(raum('woche', sonntag).key, 'stempel') ? 'Abgestempelt. Was du heute noch schaffst, zählt mit.' : 'Je 100 Punkte beim Rückblick am Sonntag.', 'z. B. 50 Seiten lesen'),
     block('monat', monatName(d), `Je 500 Punkte beim Rückblick am 1. ${rest ? `Noch ${mehr(rest, 'Tag', 'Tage')}.` : 'Heute ist der letzte Tag.'}`, 'z. B. 40 km laufen'),
@@ -648,7 +663,7 @@ function report() {
       return [t, ort];
     },
     () => [...kopf('Dein bestes Learning', 'Eine Sache, die du heute verstanden hast.'), text('learning', 'text', '', { gross: 5, platz: 'Heute habe ich gelernt …' }), bilder('learning'), !schonFertig && h('div', { class: 'gruppe', style: 'margin-top:12px' }, schalter('Als Story teilen', 'Deine Freunde sehen sie 24 Stunden', e('learning').story, (x) => { e('learning').story = x; merke(tag, 'learning'); }))],
-    () => { const r = e('dank'), zeile1 = (x) => entfernbar(x, null, () => { r.liste.splice(r.liste.indexOf(x), 1); merke(tag, 'dank'); }); return [...kopf('Wofür bist du dankbar?', 'So viele Dinge, wie dir einfallen.'), liste(r.liste.map(zeile1), 'Ich bin dankbar für …', (x) => { r.liste.push(x); merke(tag, 'dank'); return zeile1(x); }, false), bilder('dank'), h('div', { class: 'feldkopf' }, h('span'), sichtKnopf(tag, 'dank'))]; },
+    () => { const r = e('dank'), zeile1 = (x) => entfernbar(x, () => { r.liste.splice(r.liste.indexOf(x), 1); merke(tag, 'dank'); }); return [...kopf('Wofür bist du dankbar?', 'So viele Dinge, wie dir einfallen.'), liste(r.liste.map(zeile1), 'Ich bin dankbar für …', (x) => { r.liste.push(x); merke(tag, 'dank'); return zeile1(x); }, false), bilder('dank'), h('div', { class: 'feldkopf' }, h('span'), sichtKnopf(tag, 'dank'))]; },
     () => [h('h1', null, 'Journal'), h('p', { style: 'display:flex;align-items:center;gap:7px' }, z('schloss'), 'Das liest nur du.'), text('journal', 'gut', 'Was lief heute gut?', { gross: 2 }), text('journal', 'schlecht', 'Was lief heute schlecht?', { gross: 2 }), h('div', { class: 'frei' }, text('journal', 'text', 'Und sonst?', { gross: 5, platz: 'Schreib einfach drauflos oder fotografiere deine Seite ab.' })), bilder('journal')],
     () => [...kopf(`Ziele für ${danach}`, 'Drei reichen. Mit einer Zahl gibt es Teilpunkte.'), h('div', { style: farbe('ziele') }, planListe('tag', folge, 'z. B. 10 Seiten lesen')), geplant(folge).length > 0 && h('p', { class: 'leise klein', style: 'padding:12px 4px 0' }, `In der Gym-App geplant: ${geplant(folge).map((p) => p.name).join(', ')}`)],
   ];
@@ -729,7 +744,9 @@ async function los(neu) {
 }
 document.body.replaceChildren(handy);
 Konto.beiWechsel(() => location.reload());
-// Neue Version im Hintergrund geladen: einmal neu laden, aber nie, während jemand etwas eintippt.
-navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'neu' && frei() && !document.querySelector('form')) location.reload(); });
-if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+if (!window.GROW_DEMO) {   // die Vorschau (demo.html) läuft abgeschottet, dort gibt es keinen Service Worker
+  // Neue Version im Hintergrund geladen: einmal neu laden, aber nie, während jemand etwas eintippt.
+  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'neu' && frei() && !document.querySelector('form')) location.reload(); });
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+}
 addEventListener('DOMContentLoaded', los);

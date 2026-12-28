@@ -182,6 +182,13 @@ button.saeule:active svg { transform: scale(0.95); }
 .karte.abend h2 + p { max-width: 82%; }
 .karte .himmel .ball { width: 58px; height: 58px; bottom: 48px; right: 9%; transform: translateY(calc(var(--sonne, 0) * 90px)); }
 .karte .himmel .huegel { height: 62px; }
+/* Schilder mit dem, was noch offen ist */
+.offenes { display: grid; gap: 7px; }
+.offenes small { font-size: 0.8125rem; font-weight: 600; }
+.offenes > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.offenes span { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-height: 28px; padding: 3px 10px; border-radius: 14px; background: rgb(255 255 255 / 0.9); color: #1b1b1b; font-size: 0.875rem; line-height: 1.25; }
+.offenes b { min-width: 0; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offenes .punkt { width: 8px; height: 8px; }
 
 /* Abendreport */
 .report { position: absolute; inset: 0; z-index: 3; display: grid; grid-template-rows: auto 1fr auto; background: var(--marmor); color: var(--tinte); animation: auf 460ms var(--ruhig); }
@@ -477,6 +484,8 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .leiste [aria-current="page"] { background: var(--tinte); color: var(--flaeche); }
 .hinweis { position: absolute; z-index: 6; left: 18px; right: 18px; bottom: calc(var(--unten) + 84px); padding: 14px 18px; border-radius: 18px; background: #151515; color: #f4f4f4; text-align: center; font-size: 0.9375rem; animation: rauf 320ms var(--ruhig); }
 .report ~ .hinweis { background: #f4f4f4; color: #151515; }
+.hinweis.mitknopf { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 8px 6px 18px; text-align: left; }
+.hinweis button { flex: none; min-height: 44px; padding: 0 12px; font-weight: 600; }
 @keyframes rauf { from { opacity: 0; transform: translateY(14px); } }
 
 /* Am Computer: Handy in der Mitte, daneben der Umschalter für die Situationen */
@@ -506,6 +515,10 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .danach { margin-top: 16px; }
 .danach h3 { font-size: 1.125rem; margin: 0 2px 8px; color: var(--leise); }
 .rund.kreuz { margin-right: -10px; background: none; }
+.kreuz .pfeil { color: var(--leise); }
+.wegbar { display: flex; align-items: center; }
+.wegbar > .reihe { flex: 1; min-width: 0; padding-right: 4px; }
+.wegbar > .kreuz { margin-right: 6px; }
 button.vorsatz { display: block; width: calc(100% - 4px); min-height: 44px; }
 .vorsatz.leer { font: 500 1rem/1.4 -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif; color: var(--leise); border-left-style: dashed; padding: 10px 12px; }
 .rot { color: oklch(0.5 0.19 26); }
