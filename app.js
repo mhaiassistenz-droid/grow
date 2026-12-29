@@ -150,22 +150,18 @@ function wer(id) {
   return { ...p, ton: eigen ? 'ziele' : tonVon(id), punkte: eigen ? punkte() : Number(p.punkte || 0), flamme: eigen ? flamme() : flammeAus(p.letzter, p.serie) };
 }
 function quelle(n, pfad, wennNicht) {
-  const u = Lager.mediumUrl(pfad);
-  if (typeof u === 'string') { n.src = u; return n; }
+  const u = Lager.mediumUrl(pfad), setz = (x) => { n.src = n.tagName === 'VIDEO' && !n.autoplay ? `${x}#t=0.001` : x; };   // ohne den Zusatz zeigt das iPhone vor dem Abspielen nur Schwarz
+  if (typeof u === 'string') { setz(u); return n; }
   n.classList.add('laedt');
-  u.then((x) => { n.classList.remove('laedt'); if (x) n.src = x; else wennNicht?.(); });
+  u.then((x) => { n.classList.remove('laedt'); if (x) setz(x); else wennNicht?.(); });
   return n;
 }
 const muenze = (f) => { const n = h('span', { class: 'muenze', style: `--ton:var(--f-${f.ton})` }), buchstabe = () => setze(n, (f.name || '?')[0].toUpperCase()); if (f.vorschau) setze(n, h('img', { src: f.vorschau, alt: '' })); else if (f.bild) setze(n, quelle(h('img', { alt: '' }), f.bild, buchstabe)); else buchstabe(); return n; };
+const istFilm = (d) => d.type.startsWith('video/') || (!d.type && /\.(mov|mp4|m4v|webm)$/i.test(d.name));
 async function ladeMedium(datei, kante = 1280, quadrat = false) {
+  if (istFilm(datei)) return { art: 'video', ...await Film.vorbereiten(datei, { signal: filmArbeit?.ab.signal, laut: (p) => { filmArbeit.stand = p; filmZeig(); } }) };
   const url = URL.createObjectURL(datei);
   try {
-    if (datei.type.startsWith('video/')) {
-      const v = document.createElement('video'); v.preload = 'metadata'; v.src = url;
-      await new Promise((gut, schlecht) => { v.onloadedmetadata = gut; v.onerror = () => schlecht(new Error('format')); });
-      if (v.duration > 31) throw new Error('lang');
-      return { art: 'video', blob: datei, typ: datei.type };
-    }
     const b = new Image(); b.src = url; await b.decode();
     const w = b.naturalWidth, g = b.naturalHeight, c = document.createElement('canvas'), k = Math.min(w, g), f = Math.min(1, kante / (quadrat ? k : Math.max(w, g)));
     c.width = Math.round((quadrat ? k : w) * f); c.height = Math.round((quadrat ? k : g) * f);
@@ -173,19 +169,64 @@ async function ladeMedium(datei, kante = 1280, quadrat = false) {
     return { art: 'bild', blob: await new Promise((gut) => c.toBlob(gut, 'image/jpeg', 0.84)), typ: 'image/jpeg' };
   } finally { URL.revokeObjectURL(url); }
 }
-const FEHLER = { lang: 'Das Video ist länger als 30 Sekunden. Kürze es und versuch es noch mal.', gross: 'Das Video ist zu groß. Kürze es und versuch es noch mal.' };
-const dateiwahl = (art, nimm, opt) => h('input', { type: 'file', accept: art, class: 'versteckt', onchange: async (e) => { const d = e.target.files[0]; e.target.value = ''; if (!d) return; handy.querySelector('.hinweis')?.remove(); try { await nimm(await ladeMedium(d, ...(opt || []))); } catch (x) { hinweis(FEHLER[x.message] || 'Diese Datei lässt sich nicht öffnen. Nimm ein anderes Bild oder Video.'); } } });
+const FEHLER = { lang: 'Das Video ist länger als eine halbe Stunde. Teil es in zwei auf.', gross: 'Dieses Gerät kann das Video nicht verkleinern, und so ist es zu groß. Nimm ein kürzeres.', film: 'Das Video wurde nicht fertig. Lass Grow dabei offen und versuch es noch mal.' };
+/* Lange Videos werden auf dem Handy erst kleiner gemacht (film.js). Das dauert, darum läuft immer nur eins, und jedes Bilderfeld zeigt den Stand. */
+let filmArbeit = null;
+const filmZeig = () => handy.querySelectorAll('.filmstand').forEach((n) => { n.textContent = `${Math.round(filmArbeit.stand * 100)} %`; n.parentNode.style.setProperty('--a', filmArbeit.stand); });
+const filmFelder = () => handy.querySelectorAll('.medienfeld').forEach((n) => n.malen?.());
+const filmWarten = () => !!filmArbeit && (hinweis('Das Video ist noch nicht fertig. Einen Moment noch.'), true);
+const dateiwahl = (art, nimm, opt) => h('input', { type: 'file', accept: art, class: 'versteckt', onchange: async (e) => {
+  const d = e.target.files[0], film = d && istFilm(d);
+  e.target.value = '';
+  if (!d || (film && filmWarten())) return;
+  handy.querySelector('.hinweis')?.remove();
+  if (film) { filmArbeit = { ab: new AbortController(), stand: 0 }; filmFelder(); }
+  try { await nimm(await ladeMedium(d, ...(opt || []))); } catch (x) { if (x.message !== 'abbruch') hinweis(FEHLER[x.message] || 'Diese Datei lässt sich nicht öffnen. Nimm ein anderes Bild oder Video.'); }
+  if (film) { filmArbeit = null; filmFelder(); }
+} });
 const medium = (m) => { const n = m.art === 'video' ? h('video', { class: 'medium', controls: true, playsinline: true, preload: 'metadata' }) : h('img', { class: 'medium', alt: 'Bild zum Eintrag' }); return quelle(n, m.pfad, () => n.replaceWith(h('p', { class: 'medium fehlt' }, m.art === 'video' ? 'Das Video lädt noch.' : 'Das Bild lädt noch.'))); };
-const medien = (l) => l?.length > 0 && h('div', { class: `medien${l.length > 1 ? ' viele' : ''}` }, l.map(medium));
-// Knopf „Bild oder Video“ und Vorschau, bis zu vier Stück je Eintrag. ordner() sagt, wer es sehen darf.
-const medienFeld = (l, nach, ordner) => {
-  const ort = h('div', { class: 'medienfeld' }), malen = () => { setze(ort,
-    l.length > 0 && h('div', { class: `medien${l.length > 1 ? ' viele' : ''}` }, l.map((m) => h('div', { class: 'vorschau' }, medium(m), h('button', { type: 'button', class: 'rund', 'aria-label': 'Entfernen', onclick: () => { l.splice(l.indexOf(m), 1); Lager.wegMit(m.pfad); malen(); nach?.(); } }, z('zu'))))),
-    l.length < 4 && h('label', { class: 'dazu' }, z('bild'), l.length ? 'Noch eins' : 'Bild oder Video', dateiwahl('image/*,video/*', async (m) => { l.push({ art: m.art, pfad: await Lager.neuesMedium(m.blob, m.typ, ordner()) }); malen(); nach?.(); }))); };
+// Solange ein Video noch hochlädt, steht es darunter: Vorher können Freunde es nicht sehen
+function hochLaeuft(l) {
+  const offen = () => l.filter((m) => m.art === 'video').map((m) => Lager.hochStand(m.pfad)).filter((x) => x !== null);
+  if (!offen().length) return null;
+  const n = h('p', { class: 'klein hochlauf', role: 'status' }), malen = () => { const x = offen(); if (x.length) n.textContent = `Video lädt hoch, ${Math.round(Math.min(...x) * 100)} %. Lass Grow so lange offen.`; else n.remove(); };
+  let weg = 0;
+  const uhr = setInterval(() => { if (n.isConnected) { weg = 0; malen(); } else if (++weg > 3) clearInterval(uhr); }, 700);
   malen();
+  return n;
+}
+const medien = (l) => l?.length > 0 && [h('div', { class: `medien${l.length > 1 ? ' viele' : ''}` }, l.map(medium)), hochLaeuft(l)];
+// Knopf „Bild oder Video“ und Vorschau, bis zu vier Stück je Eintrag. ordner() sagt, wer es sehen darf.
+// woher = die Liste, oder eine Funktion, die sie holt: Ein Video braucht Minuten, bis dahin kann die Zeile neu geladen sein.
+const medienFeld = (woher, nach, ordner, weg = (m) => Lager.wegMit(m.pfad)) => {
+  const liste_ = typeof woher === 'function' ? woher : () => woher, ort = h('div', { class: 'medienfeld' });
+  ort.malen = () => { const l = liste_(); setze(ort,
+    l.length > 0 && [h('div', { class: `medien${l.length > 1 ? ' viele' : ''}` }, l.map((m) => h('div', { class: 'vorschau' }, medium(m), h('button', { type: 'button', class: 'rund', 'aria-label': 'Entfernen', onclick: () => { l.splice(l.indexOf(m), 1); weg(m); ort.malen(); nach?.(); } }, z('zu'))))), hochLaeuft(l)],
+    filmArbeit ? h('div', { class: 'dazu arbeitet', style: `--a:${filmArbeit.stand}` }, h('span', { class: 'mitte' }, 'Video wird vorbereitet', h('small', null, 'Lass Grow so lange offen')), h('span', { class: 'zahl filmstand' }, `${Math.round(filmArbeit.stand * 100)} %`), h('button', { type: 'button', class: 'rund', 'aria-label': 'Video abbrechen', onclick: () => filmArbeit?.ab.abort() }, z('zu')))
+      : l.length < 4 && h('label', { class: 'dazu' }, z('bild'), l.length ? 'Noch eins' : 'Bild oder Video', dateiwahl('image/*,video/*', async (m) => { const pfad = await Lager.neuesMedium(m.blob, m.typ, ordner()); if (ort.zu) { Lager.wegMit(pfad); return; } liste_().push({ art: m.art, pfad }); ort.malen(); nach?.(); }))); };
+  ort.malen();
   return ort;
 };
-const tagMedien = (tag, k, nach) => medienFeld(eintrag(tag, k).m, () => { nach?.(); merke(tag, k); }, () => (zeile(tag, k).nur_ich ? 'privat' : 'alle'));
+const tagMedien = (tag, k, nach) => medienFeld(() => eintrag(tag, k).m, () => { nach?.(); merke(tag, k); }, () => (zeile(tag, k).nur_ich ? 'privat' : 'alle'));
+// Bilder in einem Blatt: Erst „Sichern“ macht Änderungen fest. Wer das Blatt schließt, hat alles wie vorher.
+function medienEntwurf(alt, ordner) {
+  const l = alt.map((m) => ({ ...m })), raus = [], war = new Set(alt.map((m) => m.pfad)), ort = medienFeld(l, null, ordner, (m) => raus.push(m));
+  const schluss = (weg) => { if (ort.zu) return; ort.zu = true; weg.forEach((m) => Lager.wegMit(m.pfad)); };
+  return { l, ort, raus: (m) => raus.push(m), fest: () => schluss(raus), zurueck: () => { filmArbeit?.ab.abort(); schluss([...l, ...raus].filter((m) => !war.has(m.pfad))); } };
+}
+
+/* ---------- Bearbeiten und löschen: Alles, was man selbst angelegt hat, trägt einen Stift. Dahinter kann man es ändern oder löschen ---------- */
+const stift = (titel, tun) => h('button', { type: 'button', class: 'rund bearbeiten', 'aria-label': `${titel} bearbeiten`, onclick: tun }, z('stift'));
+// Unten im Blatt. Ohne Weg zurück fragt der Knopf einmal nach
+const loeschKnopf = (text, tun, sofort) => { const b = h('button', { type: 'button', class: 'textknopf rot loeschen', onclick: () => { if (sofort || b.dataset.sicher) { tun(); return; } b.dataset.sicher = 1; b.textContent = 'Wirklich löschen?'; } }, text); return b; };
+// Blatt mit einem Textfeld. sichern(text) kommt nur, wenn etwas dasteht. loeschen = [Text, tun, sofort]
+function textBlatt(titel, name, wert, { platz, gross, max = 120, info, dazu, leer = 'Schreib etwas hinein.', loeschen }, sichern) {
+  let text = wert;
+  const unten = info && h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info(wert)), los = () => { if (!text.trim()) { hinweis(leer); return; } zu(); sichern(text.trim().slice(0, max)); };
+  const f = feld(name, wert, (w) => { text = w; if (unten) unten.textContent = info(w); }, { platz, gross, max });
+  if (!gross) f.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); los(); } });
+  const zu = blatt(titel, [f, unten, dazu, h('button', { type: 'button', class: 'haupt', style: 'margin-top:16px', onclick: los }, 'Sichern'), loeschen && loeschKnopf(loeschen[0], () => { zu(); loeschen[1](); }, loeschen[2])]);
+}
 
 /* ---------- Ziele als Reihen ---------- */
 /* Ohne Menge zum Abhaken, mit Menge zum Eintragen: Ring und Strich zeigen den Anteil. */
@@ -203,23 +244,32 @@ function zielReihe(x, nach) {
 }
 /* Liste, zu der man unten etwas dazuschreibt. reihen = Elemente, neu(text) legt an und gibt das neue Element zurück */
 const liste = (reihen, platzhalter, neu, erkenne = true) => { const g = h('div', { class: 'gruppe' }), unten = neuReihe(platzhalter, (t) => unten.before(neu(t)), erkenne); g.append(...reihen, unten); return g; };
-const kreuz = (titel, weg) => h('button', { type: 'button', class: 'rund kreuz', 'aria-label': `${titel} entfernen`, onclick: weg }, z('zu', 'pfeil'));
-const entfernbar = (titel, weg) => { const r = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, titel), kreuz(titel, () => { r.remove(); weg(); })); return r; };
 // Ziel löschen: Die Reihe verschwindet sofort, kurz steht „Rückgängig“ da und bringt sie an dieselbe Stelle zurück
 function zielWeg(x, r, nach) {
   const g = r.parentNode, davor = r.nextSibling;
   r.remove(); x.geloescht = true; merkeZiel(x); nach?.();
   hinweis('Ziel gelöscht', 'Rückgängig', () => { x.geloescht = false; merkeZiel(x); if (g.isConnected) g.insertBefore(r, davor?.parentNode === g ? davor : g.lastElementChild); else veraltet = true; nach?.(); neuZeichnen(); });
 }
-// weg = jede Reihe hat ein × zum Löschen. Im Report und im Rückblick wird nur abgehakt
-function zielListe(art, ab, platz, nach, weg) {
-  const reihe = (x) => { const r = zielReihe(x, alle); if (!weg) return r; const w = h('div', { class: 'wegbar' }, r, kreuz(x.text, () => zielWeg(x, w, alle))); w.malen = r.malen; return w; };
+// Aus „10 Seiten lesen“ darf „20 Seiten lesen“ oder „Oma anrufen“ werden. Was schon geschafft ist, bleibt, solange es dazu passt
+function zielBlatt(x, r, nach, neu) {
+  const erkannt = (t) => { const n = zielAus(t); return n.soll ? `${zahl(n.soll)} ${n.einheit} erkannt, mit Teilpunkten` : 'Ohne Zahl hakst du es einfach ab'; };
+  textBlatt('Ziel bearbeiten', 'Ziel', x.text, { info: erkannt, leer: 'Schreib ein Ziel hinein.', loeschen: ['Ziel löschen', () => zielWeg(x, r, nach), true] }, (t) => {
+    const n = zielAus(t), voll = anteil(x) === 1, v = x.art === 'tag' && VERBUNDEN[n.einheit];
+    if (n.soll && n.einheit !== x.einheit) x.ist = v ? da(x.ab, v[0])?.[v[1]] || 0 : voll ? n.soll : 0;
+    if (!n.soll) { x.ok = voll; x.ist = 0; }
+    Object.assign(x, n); merkeZiel(x);
+    if (r.isConnected) r.replaceWith(neu(x)); else veraltet = true;
+    nach?.(); neuZeichnen();
+  });
+}
+function zielListe(art, ab, platz, nach) {
+  const reihe = (x) => { const r = zielReihe(x, alle), w = h('div', { class: 'mitstift' }, r, stift(x.text, () => zielBlatt(x, w, alle, reihe))); w.malen = r.malen; return w; };
   const g = liste([], platz, (t) => { const r = reihe(neuesZiel(art, ab, t)); setTimeout(() => nach?.()); return r; }), alle = () => { for (const r of g.children) r.malen?.(); nach?.(); };
   g.prepend(...ziele_(art, ab).map(reihe));
   return g;
 }
 function planListe(art, ab, platz, nach) {
-  const r = (x) => { const n = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, x.text, (x.soll || x.von) && h('small', null, x.soll ? `Ziel: ${zahl(x.soll)} ${x.einheit}` : x.von)), kreuz(x.text, () => zielWeg(x, n, nach))); return n; };
+  const r = (x) => { const n = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, x.text, (x.soll || x.von) && h('small', null, x.soll ? `Ziel: ${zahl(x.soll)} ${x.einheit}` : x.von)), stift(x.text, () => zielBlatt(x, n, nach, r))); return n; };
   return liste(ziele_(art, ab).map(r), platz, (t) => { const n = r(neuesZiel(art, ab, t)); setTimeout(() => nach?.()); return n; });
 }
 
@@ -257,7 +307,7 @@ function heute() {
   let voll = reihe_(d).every((x) => x === 1);
   const neu = () => { const w = reihe_(d), ganz = w.every((x) => x === 1); t.stelle(w); zaehler.textContent = `${geschafft(l())} von ${l().length}`; if (ganz && !voll) laub(); voll = ganz; };
   const t = tempel(reihe_(d), wochentag(d), (k) => { if (k === 'ziele') { ziel.scrollIntoView({ behavior: ruhig ? 'auto' : 'smooth', block: 'center' }); return; } const i = eintrag(d, k); i.ok = !i.ok; if (k === 'sport') i.gymAb = !i.ok; merke(d, k); neu(); });
-  const ziel = h('div', { style: 'margin-top:30px' }, h('section', { class: 'abschnitt', style: `margin:0;${farbe('ziele')}` }, h('header', null, h('h2', null, 'Ziele'), h('div', { class: 'rechtsoben' }, zaehler)), zielListe('tag', d, 'Noch ein Ziel, z. B. 5 km laufen', neu, true)));
+  const ziel = h('div', { style: 'margin-top:30px' }, h('section', { class: 'abschnitt', style: `margin:0;${farbe('ziele')}` }, h('header', null, h('h2', null, 'Ziele'), h('div', { class: 'rechtsoben' }, zaehler)), zielListe('tag', d, 'Noch ein Ziel, z. B. 5 km laufen', neu)));
   neu();
   const { offen, karte } = abendKarte();
   const plan = !trainings(d) && geplant(d);
@@ -278,7 +328,7 @@ function ziele() {
     const x = raum(art, abFuer(art, d)), l = () => ziele_(art, x.ab), n = h('span'), strich = h('i'), v = bogen(x.key, 'vorsatz')?.text, g = h('section', { class: 'abschnitt', style: farbe(art) }), neu = () => { n.textContent = `${geschafft(l())} von ${l().length}`; g.style.setProperty('--a', schnitt(l())); }, danach = ziele_(art, nachbar(x, 1).ab);
     g.append(...sauber([h('header', null, h('h2', null, titel), h('div', { class: 'rechtsoben' }, n)),
       art !== 'woche' && h('button', { type: 'button', class: `vorsatz${v ? '' : ' leer'}`, onclick: () => vorsatzBlatt(x) }, h('small', null, 'Vorsatz'), v || 'Ein Satz, an den du dich halten willst'),
-      h('div', { class: 'strich dick' }, strich), zielListe(art, x.ab, platz, neu, true), h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
+      h('div', { class: 'strich dick' }, strich), zielListe(art, x.ab, platz, neu), h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
       danach.length > 0 && h('div', { class: 'danach' }, h('h3', null, art === 'woche' ? 'Nächste Woche' : art === 'monat' ? monatName(nachbar(x, 1).ab) : nachbar(x, 1).name), planListe(art, nachbar(x, 1).ab, 'Noch ein Ziel'))]));
     neu();
     return g;
@@ -296,7 +346,7 @@ function ziele() {
 }
 function vorsatzBlatt(x) {
   let text = bogen(x.key, 'vorsatz')?.text || '';
-  const zu = blatt(`Vorsatz für ${x.name}`, [feld('Ein Satz, der hängen bleibt', text, (w) => { text = w; }, { gross: 2 }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, x.art === 'monat' ? 'Jeden Sonntag fragt dich die App, wie es läuft. Nur du siehst ihn.' : 'Jeden Monat fragt dich die App, wie es läuft. Nur du siehst ihn.'), h('button', { type: 'button', class: 'haupt', onclick: () => { bogenMerke(x.key, 'vorsatz', { text: text.trim() }); zu(); zeige(true); } }, 'Sichern')]);
+  const zu = blatt(`Vorsatz für ${x.name}`, [feld('Ein Satz, der hängen bleibt', text, (w) => { text = w; }, { gross: 2 }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, x.art === 'monat' ? 'Jeden Sonntag fragt dich die App, wie es läuft. Nur du siehst ihn.' : 'Jeden Monat fragt dich die App, wie es läuft. Nur du siehst ihn.'), h('button', { type: 'button', class: 'haupt', onclick: () => { bogenMerke(x.key, 'vorsatz', { text: text.trim() }); zu(); zeige(true); } }, 'Sichern'), text && loeschKnopf('Vorsatz löschen', () => { bogenMerke(x.key, 'vorsatz', { text: '' }); zu(); zeige(true); })]);
 }
 
 /* ---------- Ein Tag, von mir oder einem Freund ---------- */
@@ -316,16 +366,36 @@ const zielZeile = (x) => h('div', { class: 'reihe', style: `--a:${anteil(x)}` },
 function tagAnsicht(id, tag) {
   const d = tagDaten(id, tag), eigen = id === ich(), laeuft = aenderbar(tag), seit = eigen ? start() : wer(id).start;
   if (!d) return [h('div', { class: 'karte flach' }, h('div', null, h('h2', null, laeuft ? 'Noch nichts' : 'Kein Report'), h('p', null, laeuft ? `Für ${wochentag(tag)} steht noch nichts da.` : !seit || tag < seit ? 'Da ging es noch nicht los.' : `Für ${wochentag(tag)} wurde nichts eingetragen.`)))];
+  const darf = eigen && (d.fertig || laeuft);   // Verpasste Tage bleiben leer, geschriebene kann man immer verbessern
   const block = (k, titel, texte, nur) => {
     const t = [texte].flat().filter(Boolean), m = d.m[k] || [], n = SAEULEN.findIndex(([s]) => s === k), versteckt = !eigen && n >= 0 && d.wie[n] === 1 && !t.length && !m.length;
-    return h('div', { class: 'eintrag', style: farbe(k) }, h('div', null, h('i', { class: 'punkt' }), h('span', { class: 'mitte' }, titel), eigen && (nur ? h('span', { class: 'sicht' }, z('schloss'), 'Nur ich') : sichtKnopf(tag, k))), t.length || m.length ? t.map((x) => h('p', null, x)) : h('p', { class: 'leise' }, versteckt ? 'Gemacht, aber nicht geteilt' : laeuft && !d.fertig ? 'Noch nichts eingetragen' : 'Nichts eingetragen'), medien(m));
+    return h('div', { class: 'eintrag', style: farbe(k) }, h('div', null, h('i', { class: 'punkt' }), h('span', { class: 'mitte' }, titel), eigen && (nur ? h('span', { class: 'sicht' }, z('schloss'), 'Nur ich') : sichtKnopf(tag, k)), darf && stift(titel, () => eintragBlatt(tag, k, titel))), t.length || m.length ? t.map((x) => h('p', null, x)) : h('p', { class: 'leise' }, versteckt ? 'Gemacht, aber nicht geteilt' : laeuft && !d.fertig ? 'Noch nichts eingetragen' : 'Nichts eingetragen'), medien(m));
   };
   return [
     tempel(d.wie, wochentag(tag)),
     !d.fertig && !laeuft && h('p', { class: 'leise klein mitteltext' }, 'Abgehakt, aber ohne Report. Darum gab es keine Punkte.'),
-    h('div', { class: 'gruppe', style: `margin-top:26px;${farbe('ziele')}` }, d.zs.length ? d.zs.map(zielZeile) : h('div', { class: 'reihe leise' }, 'Keine Ziele'), medien(d.m.ziele)),
+    h('div', { class: 'gruppe', style: `margin-top:26px;${farbe('ziele')}` }, d.zs.length ? d.zs.map(zielZeile) : h('div', { class: 'reihe leise' }, 'Keine Ziele'), medien(d.m.ziele), darf && d.m.ziele.length > 0 && h('div', { class: 'reihe leise' }, h('span', { class: 'mitte' }, 'Bilder zu den Zielen'), stift('Bilder zu den Zielen', () => eintragBlatt(tag, 'ziele', 'Bilder zu den Zielen')))),
     h('div', { class: 'gruppe', style: 'margin-top:12px' }, block('learning', 'Bestes Learning', d.learning), block('sport', 'Sport', d.sport), block('theo', 'Theologie', d.theo), block('buch', 'Buch', d.buch), block('werk', 'Erschaffen', d.werk), block('dank', 'Dankbar', d.dank), eigen && block('journal', 'Journal', d.journal, true)),
   ];
+}
+
+/* Texte und Bilder kann man auch an alten Tagen ändern. Haken und Zahlen nicht: daran hängen Punkte, die gibt es nur bis zum nächsten Abend um 20 Uhr. */
+const TEXTE = { theo: [['was', 'Was hast du gelesen, geschaut oder gehört?'], ['blieb', 'Was ist hängen geblieben?', 3]], buch: [['was', 'Welches Buch?'], ['blieb', 'Was ist hängen geblieben?', 3]], werk: [['text', 'Was ist entstanden?', 3]], learning: [['text', 'Was hast du gelernt?', 5]], journal: [['gut', 'Was lief gut?', 2], ['schlecht', 'Was lief schlecht?', 2], ['text', 'Und sonst?', 5]] };
+function eintragBlatt(tag, k, titel) {
+  const alt = da(tag, k) || LEER[k](), felder = k === 'sport' && alt.art === 'Anderes' ? [['text', 'Was hast du gemacht?']] : TEXTE[k] || [], neu = Object.fromEntries(felder.map(([f]) => [f, alt[f]]));
+  let dank = k === 'dank' && alt.liste.join('\n');
+  const b = medienEntwurf(alt.m, () => (zeile(tag, k).nur_ich ? 'privat' : 'alle')), voll = dank || alt.m.length || felder.some(([f]) => alt[f]);
+  const fest = () => {
+    const i = eintrag(tag, k);
+    Object.assign(i, neu, { m: b.l }); if (k === 'dank') i.liste = dank.split('\n').map((x) => x.trim()).filter(Boolean);
+    if (aenderbar(tag) && ['theo', 'buch', 'werk'].includes(k) && (b.l.length || (neu.blieb ?? neu.text).trim() || (k === 'theo' && neu.was.trim()))) i.ok = true;
+    b.fest(); merke(tag, k); zu(); oben();
+  };
+  const zu = blatt(`${titel}, ${wochentag(tag)}`, [
+    felder.map(([f, name, gross]) => feld(name, neu[f], (w) => { neu[f] = w; }, { gross })), k === 'dank' && feld('Je Zeile eine Sache', dank, (w) => { dank = w; }, { gross: 5 }), b.ort,
+    k !== 'ziele' && !['learning', 'dank', 'journal'].includes(k) && h('p', { class: 'leise klein', style: 'padding:4px 4px 0' }, aenderbar(tag) ? 'Haken und Zahlen änderst du im Abendreport.' : 'Haken, Zahlen und Punkte bleiben, wie sie sind.'),
+    h('button', { type: 'button', class: 'haupt', style: 'margin-top:16px', onclick: () => { if (!filmWarten()) fest(); } }, 'Sichern'),
+    voll && loeschKnopf(felder.length || k === 'dank' ? 'Text und Bilder löschen' : 'Bilder löschen', () => { for (const f of Object.keys(neu)) neu[f] = ''; dank = ''; for (const m of b.l.splice(0)) b.raus(m); fest(); })], b.zurueck);
 }
 
 /* ---------- Freunde und Storys ---------- */
@@ -459,9 +529,16 @@ const koerperKarten = (id, werte_, form) => [
   form.length > 0 && abschnitt('Physik', h('span', null, mehr(form.length, 'Bild', 'Bilder')), h('div', { class: 'formbilder' }, [...form].reverse().map((f) => h('figure', null, medium({ art: 'bild', pfad: f.bild }), h('figcaption', null, `${monatName(f.monat)} ${f.monat.slice(0, 4)}`))))),
 ];
 function storyNeu() {
-  const m = [];
+  const b = medienEntwurf([], () => 'story'), m = b.l;
   let text = '';
-  const zu = blatt('Neue Story', [medienFeld(m, null, () => 'story'), feld('Text', '', (x) => { text = x; }, { gross: 3, platz: 'Was willst du zeigen?' }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Deine Freunde sehen sie 24 Stunden.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (!text.trim() && !m.length) { hinweis('Nimm ein Bild oder schreib etwas.'); return; } storyDazu('Story', text, m); m.length = 0; zu(); zeige(true); } }, 'Teilen')], () => { m.forEach((x) => Lager.wegMit(x.pfad)); });
+  const zu = blatt('Neue Story', [b.ort, feld('Text', '', (x) => { text = x; }, { gross: 3, platz: 'Was willst du zeigen?' }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Deine Freunde sehen sie 24 Stunden.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (filmWarten()) return; if (!text.trim() && !m.length) { hinweis('Nimm ein Bild oder schreib etwas.'); return; } storyDazu('Story', text, m); b.fest(); zu(); zeige(true); } }, 'Teilen')], b.zurueck);
+}
+function storyBlatt(id) {
+  const x = Lager.hole('app_storys', { id });
+  let text = x.text;
+  const fest = () => { Lager.sichere('app_storys', x); zu(); zeige(true); };
+  const zu = blatt('Story bearbeiten', [x.medium && h('div', { class: 'medienfeld' }, medium(x.medium)), feld('Text', text, (w) => { text = w; }, { gross: 3, max: 2000 }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Hier änderst du nur die Story, nicht den Eintrag im Tag.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (!text.trim() && !x.medium) { hinweis('Schreib etwas hinein oder lösch die Story.'); return; } x.text = text.trim(); fest(); } }, 'Sichern'),
+    loeschKnopf('Story löschen', () => { x.geloescht = true; if (x.medium) Lager.wegMit(x.medium.pfad); fest(); })]);
 }
 function storyDazu(art, text, m) { (m.length ? m : [null]).forEach((x, i) => Lager.sichere('app_storys', { id: crypto.randomUUID(), konto: ich(), art, text: i ? '' : text.trim(), medium: x, am: new Date(+jetzt() + i).toISOString(), geloescht: false })); }
 // Bilder aus dem Report bekommen für die Story eine eigene Kopie. So bleibt die Story, auch wenn der Eintrag später privat wird.
@@ -480,7 +557,7 @@ function story(anfang) {
     s.classList.remove('halt');
     s.classList.toggle('mitbild', !!m);
     s.style.setProperty('--ton', `var(--f-${f.ton})`);
-    const film = m?.art === 'video' && quelle(h('video', { class: 'hinten', playsinline: true, autoplay: true }), m.pfad), weg = eigen && h('button', { type: 'button', class: 'sicht', onclick: () => { if (!weg.dataset.sicher) { weg.dataset.sicher = 1; weg.textContent = 'Wirklich?'; return; } const y = Lager.hole('app_storys', { id: x.id }); y.geloescht = true; Lager.sichere('app_storys', y); if (m) Lager.wegMit(m.pfad); zu(); } }, 'Löschen');
+    const film = m?.art === 'video' && quelle(h('video', { class: 'hinten', playsinline: true, autoplay: true }), m.pfad), weg = eigen && h('button', { type: 'button', class: 'rund', 'aria-label': 'Story bearbeiten', onclick: () => { zu(); storyBlatt(x.id); } }, z('stift'));
     setze(s, m && (film || quelle(h('img', { class: 'hinten', alt: '' }), m.pfad)),
       h('div', null, h('div', { class: 'balkenzeit' }, l.map((_, n) => h('i', { class: n < i ? 'war' : n === i ? 'jetzt' : '' }))), h('div', { class: 'wer' }, muenze(f), h('div', { class: 'mitte' }, eigen ? 'Du' : f.name, h('div', { class: 'leise klein' }, `${x.art}, ${vorWieLange(x.am)}`)), weg, eigen && h('button', { type: 'button', class: 'rund', 'aria-label': 'Noch eine Story', onclick: () => { zu(); storyNeu(); } }, z('plus')), h('button', { type: 'button', class: 'rund', 'aria-label': 'Schließen', onclick: zu }, z('zu')))),
       h('p', { class: 'spruch' }, x.text), h('div', { class: 'tippen' }, h('button', { type: 'button', 'aria-label': 'Zurück', onclick: rueck }), h('button', { type: 'button', 'aria-label': 'Weiter', onclick: vor })));
@@ -494,7 +571,7 @@ function story(anfang) {
   handy.append(s);
 }
 
-/* ---------- Threads: Sammlungen für mich und meine Freunde. Alle dürfen Beiträge und Ordner hinzufügen, löschen nur das Eigene.
+/* ---------- Threads: Sammlungen für mich und meine Freunde. Alle dürfen Beiträge und Ordner hinzufügen, ändern und löschen nur das Eigene.
    Zu sehen sind Threads von mir und Freunden, darin die Beiträge von mir und Freunden (Regeln in datenbank/07-freunde.sql) ---------- */
 const VORSCHLAG = [['Ernährung', 'ziele'], ['Theologie', 'theo'], ['Training', 'sport'], ['Bücher', 'buch']];
 const ordnerVon = (t) => Lager.alle('app_ordner').filter((o) => o.thread === t.id).sort((a, b) => new Date(a.am) - new Date(b.am));
@@ -509,29 +586,55 @@ const threads = () => {
     offen.length > 0 && l.length < 4 && [h('p', { class: 'leise klein mitteltext' }, 'Vorschläge zum Antippen'), h('div', { class: 'arten vorschlag' }, offen.map(([n, ton]) => h('button', { type: 'button', onclick: () => { threadAnlegen(n, ton); zeige(true); } }, z('plus'), n)))],
   ];
 };
-const loeschKnopf = (tun, text = 'Löschen') => { const b = h('button', { type: 'button', class: 'sicht', onclick: () => { if (b.dataset.sicher) { tun(); return; } b.dataset.sicher = 1; b.textContent = 'Wirklich löschen?'; } }, text); return b; };
+// Gelöschtes kommt vom anderen Gerät als Zeile mit geloescht = true an
+const lebt = (tab, id) => { const x = Lager.hole(tab, { id }); return x && !x.geloescht ? x : null; };
+const beitragWeg = (b) => { const alt = b.medien; Object.assign(b, { geloescht: true, titel: '', text: '', medien: [] }); Lager.sichere('app_beitraege', b); alt.forEach((m) => Lager.wegMit(m.pfad)); };
 function threadSeite(t, o) {
-  if (!Lager.hole('app_threads', { id: t.id })) return nichtMehr('Nicht mehr da', 'Diesen Thread kannst du nicht mehr sehen.');
-  const alle = beitraege(t), l = alle.filter((b) => (o ? b.ordner === o.id : !b.ordner)), leer = o ? !l.length : !alle.length && !ordnerVon(t).length, meins = (o || t).konto === ich();
-  const karte = (b) => h('article', { class: 'beitrag' }, h('div', { class: 'wer' }, muenze(wer(b.konto)), h('span', { class: 'mitte leise klein' }, `${b.konto === ich() ? 'Du' : wer(b.konto).name}, ${kurzDatum(alsTag(new Date(b.am)))}`), b.konto === ich() && loeschKnopf(() => { const alt = b.medien; Object.assign(b, { geloescht: true, titel: '', text: '', medien: [] }); Lager.sichere('app_beitraege', b); alt.forEach((m) => Lager.wegMit(m.pfad)); oben(); })), b.titel && h('h2', null, b.titel), b.text && h('p', null, b.text), medien(b.medien));
+  if (!lebt('app_threads', t.id)) return nichtMehr('Nicht mehr da', 'Diesen Thread gibt es nicht mehr, oder du kannst ihn nicht mehr sehen.');
+  if (o && !lebt('app_ordner', o.id)) return nichtMehr('Ordner gelöscht', `Die Beiträge daraus liegen jetzt direkt in „${t.titel}“.`);
+  const alle = beitraege(t), l = alle.filter((b) => (o ? b.ordner === o.id : !b.ordner || !lebt('app_ordner', b.ordner))), meins = (o || t).konto === ich();
+  const karte = (b) => h('article', { class: 'beitrag' }, h('div', { class: 'wer' }, muenze(wer(b.konto)), h('span', { class: 'mitte leise klein' }, `${b.konto === ich() ? 'Du' : wer(b.konto).name}, ${kurzDatum(alsTag(new Date(b.am)))}`), b.konto === ich() && stift(b.titel || 'Beitrag', () => beitragBlatt(t, o, b))), b.titel && h('h2', null, b.titel), b.text && h('p', null, b.text), medien(b.medien));
   return [
-    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, o && h('p', null, t.titel), h('h1', { class: 'gemalt' }, o ? o.name : t.titel), !o && h('p', { style: 'margin-top:10px' }, t.konto === ich() ? 'Angelegt von dir. Deine Freunde können etwas hinzufügen.' : `Angelegt von ${wer(t.konto).name}. Du kannst etwas hinzufügen.`)), leer && meins && loeschKnopf(() => { (o || t).geloescht = true; Lager.sichere(o ? 'app_ordner' : 'app_threads', o || t); zurueck_(); })),
+    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, o && h('p', null, t.titel), h('h1', { class: 'gemalt' }, o ? o.name : t.titel), !o && h('p', { style: 'margin-top:10px' }, meins ? 'Angelegt von dir. Deine Freunde können etwas hinzufügen.' : `Angelegt von ${wer(t.konto).name}. Du kannst etwas hinzufügen.`)), meins && stift(o ? 'Ordner' : 'Thread', () => (o ? ordnerBlatt(t, o) : threadBlatt(t)))),
     !o && h('div', { class: 'gruppe', style: farbe(t.ton) }, ordnerVon(t).map((x) => h('button', { type: 'button', class: 'reihe', onclick: () => seite(() => threadSeite(t, x)) }, z('ordner', 'bunt'), h('span', { class: 'mitte' }, x.name), h('span', { class: 'rechts' }, String(alle.filter((b) => b.ordner === x.id).length)), z('rechts', 'pfeil'))), neuReihe('Neuer Ordner', (name) => { Lager.sichere('app_ordner', { id: crypto.randomUUID(), thread: t.id, konto: ich(), name: name.slice(0, 60), am: jetzt().toISOString(), geloescht: false }); oben(); })),
     l.length ? h('div', { class: 'beitraege' }, l.map(karte)) : o && h('div', { class: 'karte flach' }, h('div', null, h('h2', null, 'Noch leer'), h('p', null, 'Schreib den ersten Beitrag für diesen Ordner.'))),
-    h('div', { class: 'fest' }, h('button', { type: 'button', class: 'haupt', onclick: () => beitragNeu(t, o) }, 'Beitrag hinzufügen')),
+    h('div', { class: 'fest' }, h('button', { type: 'button', class: 'haupt', onclick: () => beitragBlatt(t, o) }, 'Beitrag hinzufügen')),
   ];
 }
-function beitragNeu(t, o) {
-  const b = { titel: '', text: '', medien: [] }, wahl = h('div', { style: 'margin:14px 0 4px' }), faecher = [null, ...ordnerVon(t)], name = (x) => (x ? x.name : 'Ohne Ordner');
-  let ziel = o ? faecher.find((x) => x?.id === o.id) : null, fertig = false;
+// Neu schreiben oder einen eigenen Beitrag bearbeiten (alt)
+function beitragBlatt(t, o, alt) {
+  const b = { titel: alt?.titel || '', text: alt?.text || '' }, bilder = medienEntwurf(alt?.medien || [], () => 'alle'), wahl = h('div', { style: 'margin:14px 0 4px' }), faecher = [null, ...ordnerVon(t)], name = (x) => (x ? x.name : 'Ohne Ordner');
+  let ziel = faecher.find((x) => x && x.id === (alt ? alt.ordner : o?.id)) || null;
   const malen = () => setze(wahl, auswahl(faecher.map(name), name(ziel), (n) => { ziel = faecher.find((x) => name(x) === n); malen(); }));
   malen();
-  const zu = blatt('Neuer Beitrag', [feld('Überschrift', '', (x) => { b.titel = x; }, { platz: 'z. B. Skyr mit Haferflocken' }), feld('Text', '', (x) => { b.text = x; }, { gross: 4, platz: 'So, dass man es später nachlesen kann' }), medienFeld(b.medien, null, () => 'alle'), faecher.length > 1 && wahl,
-    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: () => { b.titel = b.titel.trim().slice(0, 200); b.text = b.text.trim(); if (!b.titel && !b.text && !b.medien.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; } if (fertig) return; if (!Lager.hole('app_threads', { id: t.id })) { hinweis('Diesen Thread siehst du nicht mehr. Kopier dir den Text.'); return; } fertig = true; Lager.sichere('app_beitraege', { id: crypto.randomUUID(), thread: t.id, ordner: ziel?.id || null, konto: ich(), ...b, am: jetzt().toISOString(), geloescht: false }); zu(); oben(); if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in ${ziel ? ziel.name : t.titel}.`); } }, 'Hinzufügen')], () => { if (!fertig) b.medien.forEach((m) => Lager.wegMit(m.pfad)); });
+  const sichern = () => {
+    b.titel = b.titel.trim(); b.text = b.text.trim();
+    if (filmWarten()) return;
+    if (!b.titel && !b.text && !bilder.l.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; }
+    if (!lebt('app_threads', t.id) || (alt && !lebt('app_beitraege', alt.id))) { hinweis(`${alt ? 'Diesen Beitrag' : 'Diesen Thread'} gibt es nicht mehr. Kopier dir den Text.`); return; }
+    const neu = { ...b, medien: bilder.l, ordner: ziel?.id || null };
+    Lager.sichere('app_beitraege', alt ? Object.assign(Lager.hole('app_beitraege', { id: alt.id }), neu) : { id: crypto.randomUUID(), thread: t.id, konto: ich(), ...neu, am: jetzt().toISOString(), geloescht: false });
+    bilder.fest(); zu(); oben();
+    if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in ${ziel ? ziel.name : t.titel}.`);
+  };
+  const zu = blatt(alt ? 'Beitrag bearbeiten' : 'Neuer Beitrag', [feld('Überschrift', b.titel, (x) => { b.titel = x; }, { platz: 'z. B. Skyr mit Haferflocken', max: 200 }), feld('Text', b.text, (x) => { b.text = x; }, { gross: alt ? 7 : 4, platz: 'So, dass man es später nachlesen kann', max: 20000 }), bilder.ort, faecher.length > 1 && wahl,
+    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: sichern }, alt ? 'Sichern' : 'Hinzufügen'), alt && loeschKnopf('Beitrag löschen', () => { bilder.zurueck(); beitragWeg(Lager.hole('app_beitraege', { id: alt.id })); zu(); oben(); hinweis('Beitrag gelöscht.'); })], bilder.zurueck);
+}
+// Ein gelöschter Ordner nimmt nichts mit: Seine Beiträge, auch die von Freunden, stehen danach direkt im Thread
+function ordnerBlatt(t, o) {
+  const n = beitraege(t).filter((b) => b.ordner === o.id).length;
+  textBlatt('Ordner bearbeiten', 'Name', o.name, { max: 60, leer: 'Gib dem Ordner einen Namen.', info: () => (n ? `Löschst du ihn, ${n === 1 ? 'bleibt der Beitrag' : `bleiben die ${n} Beiträge`} in „${t.titel}“.` : 'Er ist noch leer.'), loeschen: ['Ordner löschen', () => { o.geloescht = true; Lager.sichere('app_ordner', o); zurueck_(); hinweis('Ordner gelöscht.'); }] }, (name) => { o.name = name; Lager.sichere('app_ordner', o); oben(); });
+}
+const FARBNAMEN = { ziele: 'Grün', woche: 'Türkis', buch: 'Blau', jahr: 'Lila', werk: 'Pink', sport: 'Rot', monat: 'Orange', theo: 'Gelb' };
+const farbwahl = (ton, setzen) => { const ort = h('div', { class: 'farbwahl', role: 'group', 'aria-label': 'Farbe' }), malen = () => setze(ort, Object.entries(FARBNAMEN).map(([k, name]) => h('button', { type: 'button', style: farbe(k), 'aria-label': name, 'aria-pressed': String(k === ton), onclick: () => { ton = k; setzen(k); malen(); } }))); malen(); return ort; };
+function threadBlatt(t) {
+  const l = beitraege(t), fremde = l.filter((b) => b.konto !== ich()).length;
+  let ton = t.ton;
+  textBlatt('Thread bearbeiten', 'Thema', t.titel, { max: 60, leer: 'Gib dem Thread ein Thema.', dazu: [farbwahl(ton, (k) => { ton = k; }), l.length > 0 && h('p', { class: 'leise klein', style: 'padding:12px 4px 0' }, `Löschst du ihn, ${l.length === 1 ? 'verschwindet auch der Beitrag' : `verschwinden auch die ${l.length} Beiträge`} darin${fremde ? `, ${fremde === l.length ? (fremde === 1 ? 'er ist von einem Freund' : 'alle von Freunden') : `${fremde} davon von Freunden`}` : ''}.`)],
+    loeschen: ['Thread löschen', () => { for (const b of l) if (b.konto === ich()) beitragWeg(b); for (const o of ordnerVon(t)) if (o.konto === ich()) { o.geloescht = true; Lager.sichere('app_ordner', o); } t.geloescht = true; Lager.sichere('app_threads', t); zurueck_(); hinweis('Thread gelöscht.'); }] }, (titel) => { Object.assign(t, { titel, ton }); Lager.sichere('app_threads', t); oben(); });
 }
 function threadNeu() {
-  let titel = '';
-  const zu = blatt('Neuer Thread', [feld('Welches Thema?', '', (x) => { titel = x; }, { platz: 'z. B. Schlaf' }), h('p', { class: 'leise klein', style: 'padding:10px 4px 16px' }, 'Deine Freunde sehen ihn und können Beiträge und Ordner hinzufügen.'), h('button', { type: 'button', class: 'haupt', onclick: () => { if (!titel.trim()) { hinweis('Gib dem Thread ein Thema.'); return; } const t = threadAnlegen(titel.trim().slice(0, 60)); zu(); zeige(true); seite(() => threadSeite(t)); } }, 'Anlegen')]);
+  textBlatt('Neuer Thread', 'Welches Thema?', '', { max: 60, platz: 'z. B. Schlaf', leer: 'Gib dem Thread ein Thema.', info: () => 'Deine Freunde sehen ihn und können Beiträge und Ordner hinzufügen.' }, (titel) => { const t = threadAnlegen(titel); zeige(true); seite(() => threadSeite(t)); });
 }
 
 /* ---------- Profil ---------- */
@@ -663,7 +766,7 @@ function report() {
       return [t, ort];
     },
     () => [...kopf('Dein bestes Learning', 'Eine Sache, die du heute verstanden hast.'), text('learning', 'text', '', { gross: 5, platz: 'Heute habe ich gelernt …' }), bilder('learning'), !schonFertig && h('div', { class: 'gruppe', style: 'margin-top:12px' }, schalter('Als Story teilen', 'Deine Freunde sehen sie 24 Stunden', e('learning').story, (x) => { e('learning').story = x; merke(tag, 'learning'); }))],
-    () => { const r = e('dank'), zeile1 = (x) => entfernbar(x, () => { r.liste.splice(r.liste.indexOf(x), 1); merke(tag, 'dank'); }); return [...kopf('Wofür bist du dankbar?', 'So viele Dinge, wie dir einfallen.'), liste(r.liste.map(zeile1), 'Ich bin dankbar für …', (x) => { r.liste.push(x); merke(tag, 'dank'); return zeile1(x); }, false), bilder('dank'), h('div', { class: 'feldkopf' }, h('span'), sichtKnopf(tag, 'dank'))]; },
+    () => { const r = e('dank'), zeile1 = (x) => { const n = h('div', { class: 'reihe' }, h('span', { class: 'mitte' }, x), stift(x, () => textBlatt('Dankbar', 'Wofür?', x, { loeschen: ['Löschen', () => { r.liste.splice(r.liste.indexOf(x), 1); merke(tag, 'dank'); n.remove(); }, true] }, (neu) => { r.liste[r.liste.indexOf(x)] = neu; merke(tag, 'dank'); n.replaceWith(zeile1(neu)); }))); return n; }; return [...kopf('Wofür bist du dankbar?', 'So viele Dinge, wie dir einfallen.'), liste(r.liste.map(zeile1), 'Ich bin dankbar für …', (x) => { r.liste.push(x); merke(tag, 'dank'); return zeile1(x); }, false), bilder('dank'), h('div', { class: 'feldkopf' }, h('span'), sichtKnopf(tag, 'dank'))]; },
     () => [h('h1', null, 'Journal'), h('p', { style: 'display:flex;align-items:center;gap:7px' }, z('schloss'), 'Das liest nur du.'), text('journal', 'gut', 'Was lief heute gut?', { gross: 2 }), text('journal', 'schlecht', 'Was lief heute schlecht?', { gross: 2 }), h('div', { class: 'frei' }, text('journal', 'text', 'Und sonst?', { gross: 5, platz: 'Schreib einfach drauflos oder fotografiere deine Seite ab.' })), bilder('journal')],
     () => [...kopf(`Ziele für ${danach}`, 'Drei reichen. Mit einer Zahl gibt es Teilpunkte.'), h('div', { style: farbe('ziele') }, planListe('tag', folge, 'z. B. 10 Seiten lesen')), geplant(folge).length > 0 && h('p', { class: 'leise klein', style: 'padding:12px 4px 0' }, `In der Gym-App geplant: ${geplant(folge).map((p) => p.name).join(', ')}`)],
   ];
@@ -674,6 +777,7 @@ function report() {
   weiter.onclick = () => { document.activeElement?.blur?.(); if (imTempel(1)) return; if (st.schritt === schritte.length - 1) { ende(); return; } st.schritt++; malen(); };
   zurueck.onclick = () => { document.activeElement?.blur?.(); if (imTempel(-1)) return; st.schritt--; malen(); };
   function ende() {
+    if (filmWarten()) return;   // sonst fehlt es in der Story
     if (schonFertig) { nachtragen(); schliessen('heute'); hinweis('Gesichert.'); return; }
     const vorPunkte = punkte(), vorher = stufe(vorPunkte), wie = reihe_(tag), l = e('learning'), teile = ertrag(tag);
     Object.assign(e('fertig'), { am: +jetzt(), punkte: summe(teile), wie }); merke(tag, 'fertig'); stempelNachtragen();
@@ -702,7 +806,7 @@ function seite(bauen) {
   s.malen(); seiten.push(s); handy.append(s);
 }
 const oben = () => seiten.at(-1)?.malen();   // oberste Seite neu zeichnen
-function blatt(titel, inhalt, danach) { const zu = () => { b.remove(); danach?.(); }, b = h('div', { class: 'blatt-unten', role: 'dialog', 'aria-label': titel, onclick: (e) => { if (e.target === b) zu(); } }, h('div', null, h('header', null, h('h2', null, titel), h('button', { type: 'button', class: 'rund', 'aria-label': 'Schließen', onclick: zu }, z('zu'))), inhalt)); handy.append(b); return () => b.remove(); }
+function blatt(titel, inhalt, danach) { handy.querySelector('.hinweis')?.remove(); const zu = () => { b.remove(); danach?.(); }, b = h('div', { class: 'blatt-unten', role: 'dialog', 'aria-label': titel, onclick: (e) => { if (e.target === b) zu(); } }, h('div', null, h('header', null, h('h2', null, titel), h('button', { type: 'button', class: 'rund', 'aria-label': 'Schließen', onclick: zu }, z('zu'))), inhalt)); handy.append(b); return () => b.remove(); }
 const TABS = { heute: ['Heute', 'tempel', heute], ziele: ['Ziele', 'ziel', ziele], freunde: ['Freunde', 'leute', freunde], threads: ['Threads', 'stele', threads], profil: ['Profil', 'person', profil] };
 const geh = (t) => { S.tab = t; zeige(); if (t === 'freunde') Lager.abgleich(); };
 let phase = '';

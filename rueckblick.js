@@ -227,13 +227,20 @@ function rueckblick(x) {
 const nurIch = () => h('span', { class: 'sicht', style: 'min-height:0' }, z('schloss'), 'Nur ich');
 const siegelKnopf = (x) => h('button', { type: 'button', class: 'siegelknopf', 'aria-label': `${RUECK[x.art][0]} ${x.name} ansehen`, onclick: () => seite(() => bogenSeite(x)) }, siegel(x), h('small', null, x.name));
 function bogenSeite(x) {
-  const a = werte(x), st = bogen(x.key, 'stand') || {}, [meist, , , wenig] = rang(a), g = ziele_(x.art, x.ab), eintragZeile = (t, text, m) => h('div', { class: 'eintrag', style: farbe(x.art) }, h('div', null, h('span', { class: 'mitte' }, t)), text || !m?.length ? h('p', { class: text ? null : 'leise' }, text || 'Übersprungen') : null, medien(m));
+  const a = werte(x), st = bogen(x.key, 'stand') || {}, [meist, , , wenig] = rang(a), g = ziele_(x.art, x.ab), eintragZeile = (t, text, m, aendern) => h('div', { class: 'eintrag', style: farbe(x.art) }, h('div', null, h('span', { class: 'mitte' }, t), aendern && stift(t, aendern)), text || !m?.length ? h('p', { class: text ? null : 'leise' }, text || 'Übersprungen') : null, medien(m));
   return [
     h('header', { class: 'kopf' }, h('div', null, h('p', null, RUECK[x.art][0]), h('h1', null, x.name)), siegel(x)), bau(x, a, true), h('p', { class: 'leise klein mitteltext' }, `${prozent(a)} % geschafft. Am meisten ${meist.name}, am wenigsten ${wenig.name}.`), zaehlung(a),
     x.art === 'woche' ? h('div', { class: 'abstand' }, rekordKarte(rekorde(x.von, x.bis))) : hatFortschritt(x) && abschnitt(fortschrittTitel(x), null, fortschrittKarten(x)),
     g.length > 0 && abschnitt(RUECK[x.art][3], null, h('div', { class: 'gruppe', style: farbe(x.art) }, g.map(zielZeile))),
-    abschnitt('Dein Bogen', nurIch(), h('div', { class: 'gruppe' }, st.learning && eintragZeile('Bestes Learning', st.learning), BOEGEN[x.art].map((id) => { const b = bogen(x.key, id); return id === 'brief' && b?.text && briefZu(x) ? eintragZeile(FRAGEN.brief, `Bleibt zu bis zum 1. Januar ${Number(x.name) + 2}.`) : eintragZeile(frageText(id, x), b?.text?.trim(), b?.m); }))),
+    abschnitt('Dein Bogen', nurIch(), h('div', { class: 'gruppe' }, eintragZeile('Bestes Learning', st.learning, null, () => textBlatt('Bestes Learning', '', st.learning || '', { gross: 3, max: 2000, platz: 'Ich habe gelernt …', loeschen: st.learning && ['Learning löschen', () => { bogenMerke(x.key, 'stand', Object.assign(st, { learning: '' })); oben(); }] }, (t) => { bogenMerke(x.key, 'stand', Object.assign(st, { learning: t })); oben(); })), BOEGEN[x.art].map((id) => { const b = bogen(x.key, id); return id === 'brief' && b?.text && briefZu(x) ? eintragZeile(FRAGEN.brief, `Bleibt zu bis zum 1. Januar ${Number(x.name) + 2}.`) : eintragZeile(frageText(id, x), b?.text?.trim(), b?.m, () => bogenBlatt(x, id)); }))),
   ];
+}
+function bogenBlatt(x, id) {
+  const alt = bogen(x.key, id) || { text: '', m: [] }, b = medienEntwurf(alt.m || [], () => 'privat');
+  let text = alt.text || '';
+  const fest = () => { bogenMerke(x.key, id, { ...alt, text: text.trim(), m: b.l }); b.fest(); zu(); oben(); };
+  const zu = blatt(x.name, [h('p', { style: 'padding:0 4px 10px' }, frageText(id, x)), feld('', text, (w) => { text = w; }, { gross: 7, platz: 'Schreib, was dir einfällt' }), b.ort, h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: () => { if (!filmWarten()) fest(); } }, 'Sichern'),
+    (text || b.l.length > 0) && loeschKnopf('Antwort löschen', () => { text = ''; b.l.splice(0).forEach(b.raus); fest(); })], b.zurueck);
 }
 function rueckListe() {
   const alle = fertigeRueck(), jahr = heute_().slice(0, 4), da_ = new Set(alle.map((x) => x.key)), palast = h('div', { class: 'bau bau-jahr', role: 'img', 'aria-label': `Palast ${jahr}` });

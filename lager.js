@@ -7,7 +7,7 @@
    Lager.abgleich()           holt Neues und schickt Offenes, läuft auch von selbst
    Lager.freund(was, daten)   Anfrage schicken, beantworten, Freundschaft beenden. Braucht Netz, wirft nie · Lager.anfragen() die offenen
    Lager.halt(an)             solange ein Bogen offen ist, wird nur geschickt, damit sich unter den Fingern nichts ändert
-   Bilder: neuesMedium(blob, typ, ordner) → Pfad · mediumUrl(pfad) · umziehen(von, ordner) · wegMit(pfad) */
+   Bilder: neuesMedium(blob, typ, ordner) → Pfad · mediumUrl(pfad) · umziehen(von, ordner) · wegMit(pfad) · hochStand(pfad) */
 
 // Alle Uhrzeiten der App kommen von hier. GROW_VERSATZ gibt es nur in den Tests, um Monate durchzuspielen.
 const jetzt = () => new Date(Date.now() + (window.GROW_VERSATZ || 0));
@@ -224,12 +224,43 @@ const Lager = (() => {
     }
     return aelter;
   }
+  /* Große Dateien gehen in Stücken hoch (TUS, Supabase will genau 6 MB je Stück). Reißt das Netz ab oder geht die App zu, geht es
+     beim nächsten Mal dort weiter. Zwischen zwei Stücken darf anderes vor, damit ein langes Video keinen Text aufhält. */
+  const STUECK = 6 * 1024 * 1024;
+  async function stueckweise(pfad, blob, w) {
+    const { url, schluessel: apikey } = window.ZUGANG, ort = `${url}/storage/v1/upload/resumable`;
+    const ruf = async (adresse, method, kopf, body) => {
+      const { data } = await db.auth.getSession();
+      if (!data.session) throw NETZ;
+      const a = await fetch(adresse, { method, body, headers: { Authorization: `Bearer ${data.session.access_token}`, apikey, 'Tus-Resumable': '1.0.0', ...kopf } }).catch(() => { throw NETZ; });
+      if (a.status >= 500 || a.status === 429 || a.status === 401) throw NETZ;
+      return a;
+    };
+    let ab = null;
+    if (w.tus) { const a = await ruf(w.tus, 'HEAD', {}); if (a.ok) ab = Number(a.headers.get('Upload-Offset')); else delete w.tus; }   // nach einem Tag vergisst der Server angefangene
+    if (ab === null) {
+      const a = await ruf(ort, 'POST', { 'Upload-Length': String(blob.size), 'x-upsert': 'true', 'Upload-Metadata': Object.entries({ bucketName: EIMER, objectName: pfad, contentType: w.typ, cacheControl: '31536000' }).map(([k, v]) => `${k} ${btoa(v)}`).join() });
+      if (!a.ok) return { error: { message: (await a.text()).slice(0, 200) || String(a.status), statusCode: a.status } };
+      w.tus = new URL(a.headers.get('Location'), ort).href; ab = 0;
+      await schreibe([['hoch', pfad, w]]);
+    }
+    while (ab < blob.size) {
+      w.anteil = ab / blob.size;
+      if (hoch.get(pfad) !== w) return { fort: true };   // inzwischen verschoben oder gelöscht
+      const a = await ruf(w.tus, 'PATCH', { 'Upload-Offset': String(ab), 'Content-Type': 'application/offset+octet-stream' }, blob.slice(ab, ab + STUECK));
+      if (a.status === 409) { const s = await ruf(w.tus, 'HEAD', {}); if (s.ok) { ab = Number(s.headers.get('Upload-Offset')); continue; } }
+      if (!a.ok) { delete w.tus; if ([404, 409, 410].includes(a.status)) throw NETZ; return { error: { message: (await a.text()).slice(0, 200) || String(a.status), statusCode: a.status } }; }
+      ab = Number(a.headers.get('Upload-Offset'));
+      if (nochmal && ab < blob.size) { w.anteil = ab / blob.size; return { spaeter: true }; }
+    }
+    return { error: null };
+  }
   async function schickeMedien() {
     const ort = db.storage.from(EIMER);
     for (const [pfad, w] of [...hoch]) {
       if (w.fehler || hoch.get(pfad) !== w) continue;
       let a;
-      if (w.was === 'hoch') { const blob = imKopf.get(pfad) || alsDatei(await liesEins('medien', pfad)) || (w.quelle && alsDatei(await liesEins('medien', w.quelle))); if (!blob) { w.fehler = 'Datei fehlt'; continue; } a = await ort.upload(pfad, blob, { contentType: w.typ, upsert: true, cacheControl: '31536000' }); }
+      if (w.was === 'hoch') { const blob = imKopf.get(pfad) || alsDatei(await liesEins('medien', pfad)) || (w.quelle && alsDatei(await liesEins('medien', w.quelle))); if (!blob) { w.fehler = 'Datei fehlt'; continue; } a = blob.size > STUECK && !window.GROW_DEMO ? await stueckweise(pfad, blob, w) : await ort.upload(pfad, blob, { contentType: w.typ, upsert: true, cacheControl: '31536000' }); if (a.spaeter) return; if (a.fort) continue; }
       else if (w.was === 'um') a = await ort.move(w.von, pfad); else a = await ort.remove([pfad]);
       const s = Number(a.error?.statusCode || a.error?.status || 0);
       if (a.error && !(w.was === 'um' && s === 404)) { if (!s || s >= 500 || s === 429 || s === 401) throw NETZ; w.fehler = a.error.message; console.warn('Grow: Datei nicht angenommen', a.error.message); continue; }
@@ -305,7 +336,7 @@ const Lager = (() => {
   function umziehen(von, ordner) {
     const [konto, , name] = von.split('/'), nach = `${konto}/${ordner}/${name}`, alt = hoch.get(von), w = alt?.was === 'hoch' ? alt : { was: 'um', von: alt?.von || von };
     if (nach === von) return von;
-    if (w.was === 'hoch') w.quelle = von;
+    if (w.was === 'hoch') { w.quelle = von; delete w.tus; delete w.anteil; }   // Angefangenes liegt unter dem alten Namen, also von vorn
     hoch.delete(von);
     if (w.von === nach) schreibe([['hoch', von]]); else { hoch.set(nach, w); schreibe([['hoch', von], ['hoch', nach, w]]); }
     if (urls.has(von)) urls.set(nach, urls.get(von));
@@ -353,6 +384,8 @@ const Lager = (() => {
     oeffne, leeren, abgleich, sichere, neuesMedium, mediumUrl, dateiVon, umziehen, wegMit,
     hole: (tab, teile) => zeilen.get(schluessel(tab, { konto: ich, ...teile })), alle: (tab) => { const l = []; for (const [k, z] of zeilen) if (k.startsWith(`${tab}|`) && !z.geloescht) l.push(z); return l; },
     voll: () => !!merk.get('voll'), version: () => version, halt: (an) => { haltAn = an; if (!an) abgleich(); }, beiNeuem: (f) => { melde = f; },
+    // Wie viel von einer Datei schon oben ist (0 bis 1), null = ganz da
+    hochStand: (pfad) => { const w = hoch.get(pfad); return w?.was === 'hoch' && !w.fehler ? w.anteil || 0 : null; },
     offen: () => raus.size + hoch.size, fehler: () => [...raus.values(), ...hoch.values()].filter((r) => r.fehler).length, zustand: () => zustand, zuletzt: () => zuletzt,
     merke: (k, w) => { merk.set(k, w); return schreibe([['merk', k, w]]); }, gemerkt: (k) => merk.get(k),
     leute: () => merk.get('gruppe')?.leute || [], anfragen: (art) => (merk.get('gruppe')?.anfragen || []).filter((a) => a.art === art), storys: () => merk.get('gruppe')?.storys || [], fremd: (konto, tag) => fremd.get(`${konto}|${tag}`),

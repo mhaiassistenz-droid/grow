@@ -399,6 +399,14 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .dazu { position: relative; display: flex; align-items: center; justify-content: center; gap: 9px; min-height: 50px; padding: 0 18px; border-radius: 18px; background: var(--fuell); font-weight: 500; cursor: pointer; }
 .dazu:focus-within { outline: 2px solid var(--tinte); outline-offset: 3px; }
 .medienfeld { display: grid; gap: 10px; margin: 10px 0; }
+/* Ein langes Video wird kleiner gemacht: Der Knopf füllt sich */
+.arbeitet { gap: 12px; padding: 8px 8px 8px 18px; cursor: default; background: linear-gradient(90deg, color-mix(in oklab, var(--farbe, var(--lorbeer)) 26%, var(--flaeche)) calc(var(--a, 0) * 100%), var(--fuell) 0); }
+.arbeitet .mitte { flex: 1; min-width: 0; }
+.arbeitet small { display: block; font-weight: 400; font-size: 0.875rem; color: var(--leise); }
+.hochlauf { padding: 8px 4px 0; color: var(--leise); }
+.farbwahl { display: flex; justify-content: space-between; padding: 14px 4px 0; }
+.farbwahl button { width: 34px; height: 34px; border-radius: 50%; background: var(--farbe); }
+.farbwahl [aria-pressed="true"] { box-shadow: 0 0 0 3px var(--marmor), 0 0 0 5.5px var(--tinte); }
 .medien { display: grid; gap: 8px; margin-top: 12px; }
 .medien.viele { grid-template-columns: 1fr 1fr; }
 .medienfeld .medien { margin: 0; }
@@ -483,6 +491,8 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .leiste button { display: grid; justify-items: center; gap: 1px; padding: 7px 0 6px; border-radius: 27px; font-size: 0.6875rem; font-weight: 500; color: var(--leise); }
 .leiste [aria-current="page"] { background: var(--tinte); color: var(--flaeche); }
 .hinweis { position: absolute; z-index: 6; left: 18px; right: 18px; bottom: calc(var(--unten) + 84px); padding: 14px 18px; border-radius: 18px; background: #151515; color: #f4f4f4; text-align: center; font-size: 0.9375rem; animation: rauf 320ms var(--ruhig); }
+/* Ist ein Blatt offen, kommt die Meldung von oben, sonst läge sie auf „Sichern“ */
+.blatt-unten ~ .hinweis { bottom: auto; top: calc(var(--oben) + 12px); }
 .report ~ .hinweis { background: #f4f4f4; color: #151515; }
 .hinweis.mitknopf { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 6px 8px 6px 18px; text-align: left; }
 .hinweis button { flex: none; min-height: 44px; padding: 0 12px; font-weight: 600; }
@@ -514,11 +524,14 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .rechtsoben .sicht .z { width: 19px; height: 19px; }
 .danach { margin-top: 16px; }
 .danach h3 { font-size: 1.125rem; margin: 0 2px 8px; color: var(--leise); }
-.rund.kreuz { margin-right: -10px; background: none; }
-.kreuz .pfeil { color: var(--leise); }
-.wegbar { display: flex; align-items: center; }
-.wegbar > .reihe { flex: 1; min-width: 0; padding-right: 4px; }
-.wegbar > .kreuz { margin-right: 6px; }
+.rund.bearbeiten { margin-right: -10px; background: none; color: var(--leise); }
+.bearbeiten .z { width: 21px; height: 21px; }
+.kopf .rund.bearbeiten { margin: 0; background: var(--fuell); color: var(--tinte); }
+.eintrag .bearbeiten, .beitrag .bearbeiten { height: 34px; margin-block: -7px; }
+.loeschen { display: block; width: 100%; margin-top: 10px; text-align: center; }
+.mitstift { display: flex; align-items: center; }
+.mitstift > .reihe { flex: 1; min-width: 0; padding-right: 4px; }
+.mitstift > .bearbeiten { margin-right: 6px; }
 button.vorsatz { display: block; width: calc(100% - 4px); min-height: 44px; }
 .vorsatz.leer { font: 500 1rem/1.4 -apple-system, BlinkMacSystemFont, system-ui, Roboto, sans-serif; color: var(--leise); border-left-style: dashed; padding: 10px 12px; }
 .rot { color: oklch(0.5 0.19 26); }
