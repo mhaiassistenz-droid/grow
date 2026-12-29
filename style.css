@@ -38,7 +38,8 @@ ul { list-style: none; padding: 0; }
 
 /* Gerüst */
 #handy { position: fixed; inset: 0; overflow: hidden; background: var(--marmor); color: var(--tinte); user-select: none; -webkit-user-select: none; }
-#handy input, #handy textarea { user-select: text; -webkit-user-select: text; }
+#handy input, #handy textarea, #handy .schrift { user-select: text; -webkit-user-select: text; }
+p, .spruch, .mitte { white-space: pre-line; }   /* Zeilen, wie man sie getippt hat */
 .rolle { isolation: isolate; position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: calc(var(--oben) + 18px) 18px calc(var(--unten) + 96px); background: var(--marmor); color: var(--tinte); scrollbar-width: none; }
 .rolle::-webkit-scrollbar, .kreise::-webkit-scrollbar { display: none; }
 .kopf { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; padding: 0 2px; margin-bottom: 20px; }
@@ -422,12 +423,61 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .stele b { color: color-mix(in oklab, var(--farbe, var(--tinte)) 50%, var(--tinte)); font: 400 1.25rem/1.22 var(--stein); text-wrap: balance; hyphens: auto; }
 .stele small { margin-top: auto; padding-top: 14px; font-size: 0.9375rem; line-height: 1.35; color: var(--leise); }
 .stele.leer { background: var(--fuell); }
-.beitraege { display: grid; gap: 12px; margin-top: 22px; }
-.beitrag { padding: 14px 16px 16px; border-radius: 18px; background: var(--flaeche); }
-.beitrag .wer { min-height: 34px; margin-bottom: 6px; }
-.beitrag .muenze { width: 30px; height: 30px; font-size: 0.9375rem; box-shadow: 0 0 0 0.5px var(--linie); }
-.beitrag .sicht { min-height: 34px; }
-.beitrag p { margin-top: 4px; text-wrap: pretty; overflow-wrap: anywhere; }
+/* Ordnerbaum: jede Ebene rückt ein Stück ein, die Linie zeigt, was zusammengehört */
+.baum .reihe { gap: 10px; padding-left: 12px; }
+.baum .mitstift > .reihe { padding-right: 12px; }
+.winkel { width: 18px; height: 18px; color: var(--leise); transition: transform 260ms var(--ruhig); }
+[aria-expanded="true"] > .winkel { transform: rotate(90deg); }
+.baum b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; }
+.baum b.ersatz { font-weight: 400; }
+[aria-expanded="true"] b.ersatz { display: none; }
+.ast:not(:empty) { margin: 0 0 0 20px; border-left: 2px solid color-mix(in oklab, var(--farbe) 38%, transparent); animation: aufgehen 300ms var(--ruhig); }
+.klappe .klappe .ast:not(:empty) { margin-left: 16px; }
+@keyframes aufgehen { from { opacity: 0; transform: translateY(-8px); } }
+.ast > * + * { border-top: 0.5px solid var(--linie); }
+.astknoepfe { display: flex; gap: 6px; padding: 0 12px; }
+.astknoepfe button { display: inline-flex; align-items: center; gap: 6px; min-height: 46px; padding-right: 12px; color: color-mix(in oklab, var(--farbe) 62%, var(--tinte)); font-size: 0.9375rem; font-weight: 500; }
+.astknoepfe .z { width: 18px; height: 18px; }
+.beitrag { padding: 4px 14px 14px; }
+.beitrag > * + .medien { margin-top: 12px; }
+.einklappen { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 -8px; color: var(--leise); }
+.winkel.hoch { transform: rotate(-90deg); }
+
+/* Formatierter Text, zum Lesen und im Schreibfeld */
+.schrift { overflow-wrap: anywhere; line-height: 1.5; }
+.schrift > :first-child { margin-top: 0; }
+.schrift p, .schrift ul, .schrift ol, .schrift blockquote, .schrift pre, .schrift .tafel { margin-top: 0.7em; }
+.schrift h3, .schrift h4, .schrift h5 { margin: 1.15em 0 -0.25em; font-family: inherit; font-weight: 700; line-height: 1.25; text-wrap: balance; }
+.schrift h3 { font: 400 1.4375rem/1.2 var(--stein); }
+.schrift h4 { font-size: 1.1875rem; }
+.schrift h5 { font-size: 1.0625rem; }
+.schrift ul, .schrift ol { padding-left: 1.45em; list-style: disc; }
+.schrift ol { list-style: decimal; }
+.schrift li { margin-top: 0.25em; padding-left: 0.15em; }
+.schrift li::marker { color: color-mix(in oklab, var(--farbe, var(--tinte)) 70%, var(--tinte)); }
+.schrift li > ul, .schrift li > ol { margin-top: 0; }
+.schrift strong, .schrift b { font-weight: 650; }
+.schrift a { color: var(--f-buch); text-decoration: underline; text-underline-offset: 2px; }
+.schrift blockquote { padding: 2px 0 2px 13px; border-left: 3px solid var(--matt); color: var(--leise); }
+.schrift blockquote > :first-child { margin-top: 0; }
+.schrift hr { height: 1px; margin: 1.2em 0; border: 0; background: var(--linie); }
+.schrift mark { background: color-mix(in oklab, var(--f-theo) 40%, transparent); color: inherit; border-radius: 3px; }
+.schrift code { padding: 1px 4px; border-radius: 5px; background: var(--fuell); font: 0.9em/1.4 ui-monospace, Menlo, monospace; }
+.schrift pre { padding: 11px 13px; border-radius: 12px; background: var(--fuell); overflow-x: auto; white-space: pre-wrap; }
+.schrift pre code { padding: 0; background: none; }
+.tafel { overflow-x: auto; }
+.tafel table { border-collapse: collapse; font-size: 0.9375rem; line-height: 1.35; overflow-wrap: normal; }
+.tafel th, .tafel td { padding: 7px 14px 7px 0; border-bottom: 0.5px solid var(--linie); text-align: left; vertical-align: top; }
+.schreibkopf { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin-bottom: 8px; color: var(--leise); font-size: 0.9375rem; }
+.werkzeug { display: flex; gap: 6px; margin-right: -6px; color: var(--tinte); }
+.werkzeug button { min-height: 36px; padding: 0 12px; border-radius: 18px; background: var(--fuell); position: relative; }
+.werkzeug button::after { content: ""; position: absolute; inset: -4px -3px; }
+.werkzeug [aria-pressed="true"] { background: var(--tinte); color: var(--flaeche); }
+.schreib { min-height: 112px; max-height: 44vh; max-height: 44dvh; overflow-y: auto; overscroll-behavior: contain; outline: 0; -webkit-overflow-scrolling: touch; }
+.schreib.leer::before { content: attr(data-platz); float: left; height: 0; color: var(--leise); opacity: 0.85; pointer-events: none; }
+.wahl { position: relative; margin-top: 10px; }
+.wahl select { width: 100%; padding: 0 26px 0 0; border: 0; border-radius: 0; background: none; font: inherit; color: inherit; outline: 0; -webkit-appearance: none; appearance: none; text-overflow: ellipsis; }
+.wahl .winkel { position: absolute; right: 14px; bottom: 16px; transform: rotate(90deg); pointer-events: none; }
 .seite:has(.fest) { padding-bottom: 0; }
 .fest { position: sticky; bottom: 0; margin: 8px -18px 0; padding: 26px 18px calc(var(--unten) + 8px); background: linear-gradient(transparent, var(--marmor) 26px); }
 
@@ -527,7 +577,7 @@ button .siegelplatz { border-color: var(--lorbeer); animation: pochen 1.8s ease-
 .rund.bearbeiten { margin-right: -10px; background: none; color: var(--leise); }
 .bearbeiten .z { width: 21px; height: 21px; }
 .kopf .rund.bearbeiten { margin: 0; background: var(--fuell); color: var(--tinte); }
-.eintrag .bearbeiten, .beitrag .bearbeiten { height: 34px; margin-block: -7px; }
+.eintrag .bearbeiten { height: 34px; margin-block: -7px; }
 .loeschen { display: block; width: 100%; margin-top: 10px; text-align: center; }
 .mitstift { display: flex; align-items: center; }
 .mitstift > .reihe { flex: 1; min-width: 0; padding-right: 4px; }

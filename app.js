@@ -589,41 +589,97 @@ const threads = () => {
 // Gelöschtes kommt vom anderen Gerät als Zeile mit geloescht = true an
 const lebt = (tab, id) => { const x = Lager.hole(tab, { id }); return x && !x.geloescht ? x : null; };
 const beitragWeg = (b) => { const alt = b.medien; Object.assign(b, { geloescht: true, titel: '', text: '', medien: [] }); Lager.sichere('app_beitraege', b); alt.forEach((m) => Lager.wegMit(m.pfad)); };
-function threadSeite(t, o) {
+/* Ordner liegen in Ordnern wie in einer Wissensdatenbank (Spalte eltern, null = direkt im Thread). Alles klappt auf und zu, am Anfang ist alles zu.
+   Ein gelöschter Ordner nimmt nichts mit: Was darin lag, auch das von Freunden, rückt eine Ebene höher. Dafür wird er hier übersprungen */
+const TIEFSTENS = 6;
+const elternVon = (o) => {
+  const war = new Set(); let da = null;
+  for (let id = o.eltern; id && !war.has(id);) {
+    if (id === o.id) return null;   // zwei Geräte haben zwei Ordner ineinander gelegt: beide direkt in den Thread
+    war.add(id);
+    const x = Lager.hole('app_ordner', { id });
+    if (!x || x.thread !== o.thread) break;
+    if (!da && !x.geloescht) da = x;
+    id = x.eltern;
+  }
+  return da;
+};
+const ordnerDes = (b) => { const o = b.ordner && Lager.hole('app_ordner', { id: b.ordner }); return !o || o.thread !== b.thread ? null : o.geloescht ? elternVon(o) : o; };
+function baumVon(t) {
+  const faecher = new Map(), fach = (o) => { const k = o?.id || ''; if (!faecher.has(k)) faecher.set(k, { ordner: [], beitraege: [] }); return faecher.get(k); };
+  for (const o of ordnerVon(t)) fach(elternVon(o)).ordner.push(o);
+  for (const b of beitraege(t)) fach(ordnerDes(b)).beitraege.push(b);
+  const anzahl = (o) => { const f = fach(o); return f.beitraege.length + f.ordner.reduce((n, x) => n + anzahl(x), 0); }, hoehe = (o) => 1 + Math.max(0, ...fach(o).ordner.map(hoehe));
+  // alle Ordner von oben nach unten als [Ordner, Weg dorthin, Ebene]
+  const alle = (o = null, weg = '', ebene = 1) => fach(o).ordner.flatMap((x) => [[x, weg + x.name, ebene], ...alle(x, `${weg}${x.name} › `, ebene + 1)]);
+  return { fach, anzahl, hoehe, alle };
+}
+const offen = new Set(); let zuletztAuf = null;   // was gerade aufgeklappt ist, gilt bis zum Schließen der App
+// der Ordner, in dem man gerade ist: zuletzt geöffnet, oder der des zuletzt geöffneten Beitrags. Zugeklappte zählen nicht
+const geradeIn = (t) => { const b = lebt('app_beitraege', zuletztAuf); let o = lebt('app_ordner', zuletztAuf) || (b && ordnerDes(b)); while (o && !offen.has(o.id)) o = elternVon(o); return o && o.thread === t.id ? o : null; };
+const klappAuf = (o) => { for (let x = o; x; x = elternVon(x)) offen.add(x.id); if (o) zuletztAuf = o.id; };
+// Eine Zeile zum Auf- und Zuklappen. Den Inhalt baut erst das Aufklappen
+function klappe(id, zeile, inhalt, rechts) {
+  const ast = h('div', { class: 'ast' }), kopf = h('button', { type: 'button', class: 'reihe', onclick: () => um() }, z('rechts', 'winkel'), zeile), n = h('div', { class: 'klappe', 'data-id': id }, h('div', { class: 'mitstift' }, kopf, rechts), ast);
+  const malen = () => { const an = offen.has(id); kopf.setAttribute('aria-expanded', String(an)); setze(ast, an && inhalt(() => { um(); kopf.scrollIntoView({ block: 'center' }); })); }, um = () => { if (offen.has(id)) offen.delete(id); else { offen.add(id); zuletztAuf = id; } malen(); };
+  malen();
+  return n;
+}
+function threadSeite(t) {
   if (!lebt('app_threads', t.id)) return nichtMehr('Nicht mehr da', 'Diesen Thread gibt es nicht mehr, oder du kannst ihn nicht mehr sehen.');
-  if (o && !lebt('app_ordner', o.id)) return nichtMehr('Ordner gelöscht', `Die Beiträge daraus liegen jetzt direkt in „${t.titel}“.`);
-  const alle = beitraege(t), l = alle.filter((b) => (o ? b.ordner === o.id : !b.ordner || !lebt('app_ordner', b.ordner))), meins = (o || t).konto === ich();
-  const karte = (b) => h('article', { class: 'beitrag' }, h('div', { class: 'wer' }, muenze(wer(b.konto)), h('span', { class: 'mitte leise klein' }, `${b.konto === ich() ? 'Du' : wer(b.konto).name}, ${kurzDatum(alsTag(new Date(b.am)))}`), b.konto === ich() && stift(b.titel || 'Beitrag', () => beitragBlatt(t, o, b))), b.titel && h('h2', null, b.titel), b.text && h('p', null, b.text), medien(b.medien));
+  const baum = baumVon(t), meins = t.konto === ich();
+  const beitrag = (b) => {
+    const name = b.titel || Schrift.klar(b.text) || 'Ohne Text', dabei = b.medien?.length > 0 && (b.medien.some((m) => m.art === 'video') ? 'mit Video' : b.medien.length > 1 ? `${b.medien.length} Bilder` : 'mit Bild');
+    return klappe(b.id, h('span', { class: 'mitte' }, h('b', { class: b.titel ? null : 'ersatz' }, name), h('small', null, [b.konto === ich() ? 'Du' : wer(b.konto).name, kurzDatum(alsTag(new Date(b.am))), dabei].filter(Boolean).join(', '))),
+      (zu) => h('div', { class: 'beitrag' }, b.text && h('div', { class: 'schrift' }, Schrift.zeig(b.text)), medien(b.medien), b.text.length > 900 && h('button', { type: 'button', class: 'textknopf einklappen', onclick: zu }, z('rechts', 'winkel hoch'), 'Einklappen')), b.konto === ich() && stift(name, () => beitragBlatt(t, ordnerDes(b), b)));
+  };
+  const ordner = (o, ebene) => {
+    const n = baum.anzahl(o);
+    return klappe(o.id, [z('ordner', 'bunt'), h('span', { class: 'mitte' }, o.name), h('span', { class: 'rechts' }, n ? String(n) : 'leer')], () => [inhalt(o, ebene + 1),
+      h('div', { class: 'astknoepfe' }, h('button', { type: 'button', 'aria-label': `Beitrag in ${o.name}`, onclick: () => beitragBlatt(t, o) }, z('plus'), 'Beitrag'), ebene < TIEFSTENS && h('button', { type: 'button', 'aria-label': `Ordner in ${o.name}`, onclick: () => ordnerNeu(t, o) }, z('plus'), 'Ordner'))], o.konto === ich() && stift(o.name, () => ordnerBlatt(t, o)));
+  };
+  const inhalt = (o, ebene) => { const f = baum.fach(o); return [f.ordner.map((x) => ordner(x, ebene)), f.beitraege.map(beitrag)]; };
   return [
-    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, o && h('p', null, t.titel), h('h1', { class: 'gemalt' }, o ? o.name : t.titel), !o && h('p', { style: 'margin-top:10px' }, meins ? 'Angelegt von dir. Deine Freunde können etwas hinzufügen.' : `Angelegt von ${wer(t.konto).name}. Du kannst etwas hinzufügen.`)), meins && stift(o ? 'Ordner' : 'Thread', () => (o ? ordnerBlatt(t, o) : threadBlatt(t)))),
-    !o && h('div', { class: 'gruppe', style: farbe(t.ton) }, ordnerVon(t).map((x) => h('button', { type: 'button', class: 'reihe', onclick: () => seite(() => threadSeite(t, x)) }, z('ordner', 'bunt'), h('span', { class: 'mitte' }, x.name), h('span', { class: 'rechts' }, String(alle.filter((b) => b.ordner === x.id).length)), z('rechts', 'pfeil'))), neuReihe('Neuer Ordner', (name) => { Lager.sichere('app_ordner', { id: crypto.randomUUID(), thread: t.id, konto: ich(), name: name.slice(0, 60), am: jetzt().toISOString(), geloescht: false }); oben(); })),
-    l.length ? h('div', { class: 'beitraege' }, l.map(karte)) : o && h('div', { class: 'karte flach' }, h('div', null, h('h2', null, 'Noch leer'), h('p', null, 'Schreib den ersten Beitrag für diesen Ordner.'))),
-    h('div', { class: 'fest' }, h('button', { type: 'button', class: 'haupt', onclick: () => beitragBlatt(t, o) }, 'Beitrag hinzufügen')),
+    h('header', { class: 'kopf', style: farbe(t.ton) }, h('div', null, h('h1', { class: 'gemalt' }, t.titel), h('p', { style: 'margin-top:10px' }, meins ? 'Angelegt von dir. Deine Freunde können etwas hinzufügen.' : `Angelegt von ${wer(t.konto).name}. Du kannst etwas hinzufügen.`)), meins && stift('Thread', () => threadBlatt(t))),
+    h('div', { class: 'gruppe baum', style: farbe(t.ton) }, inhalt(null, 1), h('button', { type: 'button', class: 'reihe neu', onclick: () => ordnerNeu(t, null) }, z('plus'), h('span', { class: 'mitte leise' }, 'Neuer Ordner'))),
+    h('div', { class: 'fest' }, h('button', { type: 'button', class: 'haupt', onclick: () => beitragBlatt(t, geradeIn(t)) }, 'Beitrag hinzufügen')),
   ];
 }
-// Neu schreiben oder einen eigenen Beitrag bearbeiten (alt)
-function beitragBlatt(t, o, alt) {
-  const b = { titel: alt?.titel || '', text: alt?.text || '' }, bilder = medienEntwurf(alt?.medien || [], () => 'alle'), wahl = h('div', { style: 'margin:14px 0 4px' }), faecher = [null, ...ordnerVon(t)], name = (x) => (x ? x.name : 'Ohne Ordner');
-  let ziel = faecher.find((x) => x && x.id === (alt ? alt.ordner : o?.id)) || null;
-  const malen = () => setze(wahl, auswahl(faecher.map(name), name(ziel), (n) => { ziel = faecher.find((x) => name(x) === n); malen(); }));
-  malen();
+// Auswahl, in welchem Ordner etwas liegt. platz = so viele Ebenen braucht es selbst
+const liegtIn = (t, jetzt_, setzen, { ohne, platz = 0 } = {}) => {
+  const b = baumVon(t), drin = ohne ? new Set([ohne.id, ...b.alle(ohne).map(([o]) => o.id)]) : new Set(), l = b.alle().filter(([o, , ebene]) => !drin.has(o.id) && ebene + platz <= TIEFSTENS);
+  return l.length > 0 && h('label', { class: 'feld wahl' }, h('span', null, 'Liegt in'), h('select', { onchange: (e) => setzen(l[e.target.selectedIndex - 1]?.[0] || null) }, h('option', null, `Direkt in „${t.titel}“`), l.map(([o, weg]) => h('option', { selected: o.id === jetzt_?.id }, weg))), z('rechts', 'winkel'));
+};
+const zeigeBeitrag = (id) => { oben(); seiten.at(-1)?.querySelector(`[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' }); };
+// Neu schreiben oder einen eigenen Beitrag bearbeiten (alt). entwurf = aus Versehen geschlossen und zurückgeholt
+function beitragBlatt(t, o, alt, entwurf) {
+  const b = { titel: alt?.titel || '', ...entwurf }, text = Schrift.feld('Text', entwurf?.text ?? alt?.text ?? '', { platz: 'So, dass man es später nachlesen kann. Kopierte Texte behalten ihre Absätze und Überschriften.' }), bilder = medienEntwurf(alt?.medien || [], () => 'alle'), vorher = alt?.text ? text.text() : '';
+  let ziel = o || null;
   const sichern = () => {
-    b.titel = b.titel.trim(); b.text = b.text.trim();
+    const neu = { titel: b.titel.trim(), text: text.text(), medien: bilder.l, ordner: ziel?.id || null };
     if (filmWarten()) return;
-    if (!b.titel && !b.text && !bilder.l.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; }
+    if (!neu.titel && !neu.text && !bilder.l.length) { hinweis('Schreib etwas oder nimm ein Bild dazu.'); return; }
+    if (neu.text.length > 100000) { hinweis('Das ist zu lang für einen Beitrag. Teil den Text auf zwei auf.'); return; }
     if (!lebt('app_threads', t.id) || (alt && !lebt('app_beitraege', alt.id))) { hinweis(`${alt ? 'Diesen Beitrag' : 'Diesen Thread'} gibt es nicht mehr. Kopier dir den Text.`); return; }
-    const neu = { ...b, medien: bilder.l, ordner: ziel?.id || null };
-    Lager.sichere('app_beitraege', alt ? Object.assign(Lager.hole('app_beitraege', { id: alt.id }), neu) : { id: crypto.randomUUID(), thread: t.id, konto: ich(), ...neu, am: jetzt().toISOString(), geloescht: false });
-    bilder.fest(); zu(); oben();
-    if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in ${ziel ? ziel.name : t.titel}.`);
+    const x = alt ? Object.assign(Lager.hole('app_beitraege', { id: alt.id }), neu) : { id: crypto.randomUUID(), thread: t.id, konto: ich(), ...neu, am: jetzt().toISOString(), geloescht: false };
+    Lager.sichere('app_beitraege', x); bilder.fest(); zu();
+    klappAuf(ziel); offen.add(x.id); zeigeBeitrag(x.id);
+    if ((ziel?.id || null) !== (o?.id || null)) hinweis(`Liegt jetzt in „${ziel ? ziel.name : t.titel}“.`);
   };
-  const zu = blatt(alt ? 'Beitrag bearbeiten' : 'Neuer Beitrag', [feld('Überschrift', b.titel, (x) => { b.titel = x; }, { platz: 'z. B. Skyr mit Haferflocken', max: 200 }), feld('Text', b.text, (x) => { b.text = x; }, { gross: alt ? 7 : 4, platz: 'So, dass man es später nachlesen kann', max: 20000 }), bilder.ort, faecher.length > 1 && wahl,
-    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: sichern }, alt ? 'Sichern' : 'Hinzufügen'), alt && loeschKnopf('Beitrag löschen', () => { bilder.zurueck(); beitragWeg(Lager.hole('app_beitraege', { id: alt.id })); zu(); oben(); hinweis('Beitrag gelöscht.'); })], bilder.zurueck);
+  const zu = blatt(alt ? 'Beitrag bearbeiten' : 'Neuer Beitrag', [feld('Titel', b.titel, (x) => { b.titel = x; }, { platz: 'z. B. Skyr mit Haferflocken', max: 200 }), text.ort, bilder.ort, liegtIn(t, ziel, (x) => { ziel = x; }),
+    h('button', { type: 'button', class: 'haupt', style: 'margin-top:14px', onclick: sichern }, alt ? 'Sichern' : 'Hinzufügen'), alt && loeschKnopf('Beitrag löschen', () => { bilder.zurueck(); beitragWeg(Lager.hole('app_beitraege', { id: alt.id })); zu(); oben(); hinweis('Beitrag gelöscht.'); })], () => {
+    bilder.zurueck();
+    const w = { titel: b.titel, text: text.text() };   // daneben getippt: Ein langer Text darf nicht einfach weg sein
+    if ((w.titel.trim() || w.text) && (w.titel !== (alt?.titel || '') || w.text !== vorher)) hinweis('Nicht gesichert.', 'Zurückholen', () => beitragBlatt(t, ziel, alt, w));
+  });
 }
-// Ein gelöschter Ordner nimmt nichts mit: Seine Beiträge, auch die von Freunden, stehen danach direkt im Thread
+function ordnerNeu(t, eltern) {
+  textBlatt('Neuer Ordner', 'Name', '', { max: 60, platz: 'z. B. Rezepte', leer: 'Gib dem Ordner einen Namen.', info: () => (eltern ? `Kommt in „${eltern.name}“.` : `Kommt direkt in „${t.titel}“.`) }, (name) => { const o = { id: crypto.randomUUID(), thread: t.id, eltern: eltern?.id || null, konto: ich(), name, am: jetzt().toISOString(), geloescht: false }; Lager.sichere('app_ordner', o); klappAuf(o); zeigeBeitrag(o.id); });
+}
 function ordnerBlatt(t, o) {
-  const n = beitraege(t).filter((b) => b.ordner === o.id).length;
-  textBlatt('Ordner bearbeiten', 'Name', o.name, { max: 60, leer: 'Gib dem Ordner einen Namen.', info: () => (n ? `Löschst du ihn, ${n === 1 ? 'bleibt der Beitrag' : `bleiben die ${n} Beiträge`} in „${t.titel}“.` : 'Er ist noch leer.'), loeschen: ['Ordner löschen', () => { o.geloescht = true; Lager.sichere('app_ordner', o); zurueck_(); hinweis('Ordner gelöscht.'); }] }, (name) => { o.name = name; Lager.sichere('app_ordner', o); oben(); });
+  const b = baumVon(t), f = b.fach(o), alt = elternVon(o); let ziel = alt;
+  textBlatt('Ordner bearbeiten', 'Name', o.name, { max: 60, leer: 'Gib dem Ordner einen Namen.', info: () => (f.ordner.length + f.beitraege.length ? `Löschst du ihn, bleibt alles darin und liegt dann direkt in „${alt ? alt.name : t.titel}“.` : 'Er ist noch leer.'), dazu: h('div', { style: 'margin-top:10px' }, liegtIn(t, ziel, (x) => { ziel = x; }, { ohne: o, platz: b.hoehe(o) })),
+    loeschen: ['Ordner löschen', () => { o.geloescht = true; Lager.sichere('app_ordner', o); oben(); hinweis('Ordner gelöscht.'); }] }, (name) => { Object.assign(o, { name, eltern: ziel?.id || null }); Lager.sichere('app_ordner', o); klappAuf(ziel); zeigeBeitrag(o.id); });
 }
 const FARBNAMEN = { ziele: 'Grün', woche: 'Türkis', buch: 'Blau', jahr: 'Lila', werk: 'Pink', sport: 'Rot', monat: 'Orange', theo: 'Gelb' };
 const farbwahl = (ton, setzen) => { const ort = h('div', { class: 'farbwahl', role: 'group', 'aria-label': 'Farbe' }), malen = () => setze(ort, Object.entries(FARBNAMEN).map(([k, name]) => h('button', { type: 'button', style: farbe(k), 'aria-label': name, 'aria-pressed': String(k === ton), onclick: () => { ton = k; setzen(k); malen(); } }))); malen(); return ort; };

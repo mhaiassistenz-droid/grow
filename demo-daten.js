@@ -129,10 +129,39 @@ window.Konto = (() => {
   let lfd = 0;
   const neu = () => `0000000d-0000-4000-8000-${String(++lfd).padStart(12, '0')}`, am = (n) => um(plus(START, n), 19).toISOString();
   const beitrag = (thread, ordner, konto, n, titel, inhalt, b) => dazu('app_beitraege', { id: neu(), thread, ordner, konto, titel, text: inhalt, medien: b ? [bild(konto, b)] : [], am: am(n) });
-  const thread = (konto, titel, ton, n, lose, ordner) => { const id = neu(); dazu('app_threads', { id, konto, titel, ton, am: am(n) }); lose.forEach((b) => beitrag(id, null, ...b)); for (const [name, wer, l] of ordner) { const o = neu(); dazu('app_ordner', { id: o, thread: id, konto: wer, name, am: am(n + 1) }); l.forEach((b) => beitrag(id, o, ...b)); } };
+  const thread = (konto, titel, ton, n, lose, ordner) => { const id = neu(); dazu('app_threads', { id, konto, titel, ton, am: am(n) }); lose.forEach((b) => beitrag(id, null, ...b)); const faecher = (l, eltern) => { for (const [name, wer, drin, unter] of l) { const o = neu(); dazu('app_ordner', { id: o, thread: id, eltern, konto: wer, name, am: am(n + 1) }); drin.forEach((b) => beitrag(id, o, ...b)); faecher(unter || [], o); } }; faecher(ordner, null); };
+  const BROT = `## Zutaten
+
+- 500 g Mehl, am besten Type 1050
+- 350 g lauwarmes Wasser
+- 100 g Sauerteig
+- 10 g Salz
+
+## Am Abend
+
+1. Mehl und Wasser mischen und **30 Minuten stehen lassen**.
+2. Sauerteig und Salz dazu, fünf Minuten kneten.
+3. Den Teig dreimal falten, immer mit einer halben Stunde Pause.
+   - Hände nass machen, dann klebt nichts.
+   - Der Teig soll jedes Mal straffer werden.
+4. In die Schüssel legen, abdecken und über Nacht in den Kühlschrank.
+
+## Am Morgen
+
+Den Ofen mit dem Topf auf 240 Grad vorheizen. Das dauert länger, als man denkt, also **mindestens 40 Minuten**.
+
+Brot einschneiden, in den heißen Topf legen und mit Deckel 25 Minuten backen. Danach ohne Deckel noch einmal 20 Minuten, bis die Kruste richtig dunkel ist.
+
+> Vor dem Anschneiden eine Stunde warten. Das ist der schwerste Schritt.
+
+| Mehl | Wasser | Ergebnis |
+| --- | --- | --- |
+| Type 550 | 330 g | mild und luftig |
+| Type 1050 | 350 g | kräftig |
+| Vollkorn | 400 g | dicht und saftig |`;
   thread(JANNIS, 'Ernährung', 'ziele', 0, [[PAUL, 11, 'Wasser', 'Eine volle Flasche auf den Schreibtisch stellen. Ist sie mittags leer, passt es.']], [
     ['Frühstück', JANNIS, [[JANNIS, 2, 'Skyr mit Haferflocken', '250 g Skyr, 60 g Haferflocken, Beeren. Rund 35 g Eiweiß und in drei Minuten fertig.'], [RUBEN, 8, 'Rührei für unterwegs', 'Drei Eier abends braten, morgens kalt ins Brot. Schmeckt besser, als es klingt.']]],
-    ['Backen', EMIL, [[EMIL, 10, 'Sauerteigbrot', '500 g Mehl, 350 g Wasser, 100 g Sauerteig, 10 g Salz. Über Nacht in den Kühlschrank, dann 45 Minuten bei 240 Grad.', 'brot']]],
+    ['Backen', EMIL, [], [['Brot', EMIL, [[JANNIS, 9, 'Fladenbrot aus der Pfanne', '300 g Mehl, 180 g Wasser, 1 TL Salz.\nZehn Minuten ruhen lassen, dünn ausrollen, zwei Minuten je Seite.']], [['Sauerteig', EMIL, [[EMIL, 10, 'Sauerteigbrot, Schritt für Schritt', BROT, 'brot'], [ICH, 12, 'Wenn der Teig nicht aufgeht', 'Meistens ist es zu kalt. Stell die Schüssel in den **ausgeschalteten Ofen** und mach nur das Licht an.']]]]]]],
     ['Einkaufen', JANNIS, [[JANNIS, 5, 'Meine feste Liste', 'Linsen, Eier, Skyr, Haferflocken, Thunfisch, Tiefkühlgemüse. Damit komme ich eine Woche hin.']]]]);
   thread(RUBEN, 'Theologie', 'theo', 1, [], [['Gleichnisse', RUBEN, [[RUBEN, 6, 'Der verlorene Sohn, Lukas 15', 'Der Vater läuft ihm entgegen, bevor der Sohn sich entschuldigen kann.'], [ICH, 12, 'Das Senfkorn, Markus 4', 'Aus dem kleinsten Korn wird der größte Strauch.']]], ['Psalmen', JANNIS, [[JANNIS, 9, 'Psalm 121', 'Lese ich vor Prüfungen. Kurz und beruhigt mich jedes Mal.']]]]);
   thread(ICH, 'Training', 'sport', 2, [[ICH, 7, 'Aufwärmen', 'Fünf Minuten Rad, dann zwei leichte Sätze von der ersten Übung.']], [['Laufen', JANNIS, [[JANNIS, 12, 'Runde über die Hügel', '6 Kilometer, zwei Anstiege. Am schönsten vor acht Uhr.', 'huegel']]]]);

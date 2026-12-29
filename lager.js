@@ -17,7 +17,7 @@ const Lager = (() => {
   // Schlüssel und Spalten je Tabelle. Reihenfolge = Reihenfolge beim Schicken: ein Ordner braucht erst seinen Thread.
   const TAB = {
     app_eintraege: ['konto,tag,feld', 'inhalt,nur_ich'], app_ziele: ['id', 'konto,art,ab,text,soll,einheit,ist,ok,nr,von,nur_ich,geloescht'], app_bogen: ['konto,raum,feld', 'inhalt'], app_storys: ['id', 'konto,art,text,medium,am,geloescht'],
-    app_threads: ['id', 'konto,titel,ton,am,geloescht'], app_ordner: ['id', 'thread,konto,name,am,geloescht'], app_beitraege: ['id', 'thread,ordner,konto,titel,text,medien,am,geloescht'],
+    app_threads: ['id', 'konto,titel,ton,am,geloescht'], app_ordner: ['id', 'thread,eltern,konto,name,am,geloescht'], app_beitraege: ['id', 'thread,ordner,konto,titel,text,medien,am,geloescht'],
     app_verlegt: ['konto,tag,plan', 'auf'], app_trainings: ['konto,id', 'tag,inhalt,geloescht'], app_gewicht: ['konto,tag', 'inhalt,geloescht'], app_form: ['konto,monat', 'tag,bild,geloescht'], app_gym: ['konto', 'inhalt'],
   };
   const GEMEINSAM = ['app_threads', 'app_ordner', 'app_beitraege'];
@@ -96,7 +96,14 @@ const Lager = (() => {
      verloren, wenn man auf zwei Geräten am selben Tag schreibt. */
   function nimm(tab, s, neu) {
     const k = schluessel(tab, s), l = zeilen.get(k), r = raus.get(k);
-    if (l && l.stand === s.stand) { if (r) { raus.delete(k); merkeBasis(k, s); neu.push(['raus', k]); } return false; }   // war schon angekommen
+    if (l && l.stand === s.stand) {   // war schon angekommen
+      if (r) { raus.delete(k); merkeBasis(k, s); neu.push(['raus', k]); }
+      const fehlt = TAB[tab].spalten.filter((f) => s[f] != null && l[f] === undefined);   // Spalte, die eine ältere Fassung der App noch nicht kannte
+      if (!fehlt.length) return false;
+      for (const f of fehlt) l[f] = s[f];
+      neu.push(['zeilen', k, { tab, ...kopie(tab, l) }]);
+      return true;
+    }
     if (r) {
       if (r.vorher !== s.stand) { r.vorher = s.stand; neu.push(['raus', k, r]); }
       if (!s.inhalt) { if (s.stand < l.stand) return false; } else {
@@ -166,7 +173,7 @@ const Lager = (() => {
   }
   /* Ändert sich der Freundeskreis, passt „nur Neues holen“ für Threads nicht mehr: Von neuen Freunden kommt Altes dazu, von früheren
      fällt etwas weg. Dann wird einmal alles geholt, und was nicht mehr dabei ist, verschwindet auch von diesem Gerät. */
-  const kreis = () => (merk.get('gruppe')?.leute || []).map((p) => p.id).sort().join();
+  const kreis = () => `v2|${(merk.get('gruppe')?.leute || []).map((p) => p.id).sort().join()}`;   // neue Nummer = jedes Gerät holt Threads, Ordner und Beiträge einmal neu (v2: Ordner in Ordnern)
   async function raeumeAuf(da, neu) {
     const kenne = new Set([ich, ...merk.get('gruppe').leute.map((p) => p.id)]), vorher = neu.length;
     for (const [k, z] of zeilen) {
@@ -220,6 +227,7 @@ const Lager = (() => {
     let aelter = false;
     for (const tab of Object.keys(TAB)) {
       const ks = [...raus].filter(([, r]) => r.tab === tab && !r.fehler).map(([k]) => k);
+      if (tab === 'app_ordner') { const tief = (k) => { let n = 0; for (let x = zeilen.get(k)?.eltern; x && n < 50 && raus.has(`app_ordner|${x}`); x = zeilen.get(`app_ordner|${x}`)?.eltern) n++; return n; }; ks.sort((a, b) => tief(a) - tief(b)); }   // der äußere Ordner zuerst
       for (let i = 0; i < ks.length; i += 100) aelter = await schicke(tab, ks.slice(i, i + 100)) || aelter;
     }
     return aelter;
