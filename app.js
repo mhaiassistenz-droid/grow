@@ -350,7 +350,7 @@ function ziele() {
     block('woche', 'Diese Woche', bogen(raum('woche', sonntag).key, 'stempel') ? 'Abgestempelt. Was du heute noch schaffst, zählt mit.' : 'Je 100 Punkte beim Rückblick am Sonntag.', 'z. B. 50 Seiten lesen'),
     block('monat', monatName(d), `Je 500 Punkte beim Rückblick am 1. ${rest ? `Noch ${mehr(rest, 'Tag', 'Tage')}.` : 'Heute ist der letzte Tag.'}`, 'z. B. 40 km laufen'),
     block('jahr', d.slice(0, 4), 'Jahresziele geben noch keine Punkte.', 'Ziel für das Jahr'),
-    !offen.length && h('p', { class: 'leise klein mitteltext' }, sonntag === d && jetzt().getHours() < 12 ? 'Der Wochenrückblick öffnet heute um 12 Uhr' : `Nächster Rückblick: Sonntag, ${kurzDatum(sonntag === d ? plusTage(d, 7) : sonntag)}, ab 12 Uhr`),
+    !offen.length && h('p', { class: 'leise klein mitteltext' }, naechsterRueck()),
   ];
 }
 function vorsatzBlatt(x) {

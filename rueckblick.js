@@ -9,17 +9,23 @@ const bogenOffen = (key, k, leer) => { const s = `${ich()}|${key}|${k}`; if (!bo
 
 /* ---------- Wann ist welcher Rückblick offen? ---------- */
 const um = (tag, stunde) => { const d = datum(tag); d.setHours(stunde); return d; };
-const fenster = (x) => (x.art === 'woche' ? [um(x.bis, 12), um(plusTage(x.bis, 1), 20)] : [um(plusTage(x.bis, 1), 12), um(plusTage(x.bis, x.art === 'monat' ? 3 : 7), 20)]);
+// Die Gruppe hat am 1. Januar 2027 angefangen. Für Dezember und 2026 gibt es auf Wunsch von Matthias einen Rückblick ohne Zahlen, für alle gleich:
+// nur die Fragen und die neuen Ziele. Er öffnete an Neujahr erst um 16 Uhr. Dieselbe Regel steht in privat.app_mails_faellig.
+const ANFANG = '2027-01-01', vorAnfang = (x) => x.bis < ANFANG;
+const fenster = (x) => (x.art === 'woche' ? [um(x.bis, 12), um(plusTage(x.bis, 1), 20)] : [um(plusTage(x.bis, 1), vorAnfang(x) ? 16 : 12), um(plusTage(x.bis, x.art === 'monat' ? 3 : 7), 20)]);
 const imFenster = (x) => { const [auf, zu] = fenster(x), t = jetzt(); return t >= auf && t < zu; };
 // Zeiträume, deren Rückblick jetzt gerade dran ist, auch schon abgestempelte
 function laufende() { const d = heute_(), w = raum('woche', abFuer('woche', d)); return [w, nachbar(w, -1), nachbar(raum('monat', abFuer('monat', d)), -1), nachbar(raum('jahr', abFuer('jahr', d)), -1)].filter(imFenster); }
 // Monat und Jahr gibt es ab dem ersten Tag (Wunsch von Matthias, 1.1.2027: angebrochene Zeiträume zählen ganz). Wer am 1. schon ein Konto hat,
 // aber noch nichts eingetragen, bekommt nur die Fragen und die neuen Ziele, siehe „leer“ in rueckblick().
 const amErsten = (x) => { const seit = wer(ich())?.erstellt_am; return x.art !== 'woche' && (seit ? alsTag(new Date(seit)) : heute_()) <= plusTage(x.bis, 1); };
-// Die Gruppe hat am 1. Januar 2027 angefangen: Für die Zeit davor gibt es keine Rückblicke, außer jemand hat schon einen begonnen.
-const ANFANG = '2027-01-01';
-const genugDabei = (x) => (x.von >= ANFANG || !!bogen(x.key, 'stand')) && ((!!start() && start() <= plusTage(x.bis, x.art === 'woche' ? -1 : 0)) || amErsten(x));
-const offeneRueck = () => laufende().filter((x) => genugDabei(x) && !bogen(x.key, 'stempel'));
+const genugDabei = (x) => (vorAnfang(x) ? x.art !== 'woche' : (!!start() && start() <= plusTage(x.bis, x.art === 'woche' ? -1 : 0)) || amErsten(x));
+const zuerstJahr = (x) => (vorAnfang(x) ? (x.art === 'jahr' ? 1 : 2) : 0);   // zum Start erst das Jahr, dann den Dezember. Sonst baut der Monat zuerst seinen Flügel
+const offeneRueck = () => laufende().filter((x) => genugDabei(x) && !bogen(x.key, 'stempel')).sort((p, q) => zuerstJahr(p) - zuerstJahr(q));
+function naechsterRueck() {
+  const d = heute_(), w = raum('woche', abFuer('woche', d)), m = raum('monat', abFuer('monat', d)), [auf] = [w, nachbar(w, 1), nachbar(m, -1), m].map((x) => fenster(x)[0]).filter((a) => a > jetzt()).sort((p, q) => p - q), tag = alsTag(auf);
+  return `Nächster Rückblick: ${tag === d ? 'heute' : `${wochentag(tag)}, ${kurzDatum(tag)},`} ab ${auf.getHours()} Uhr`;
+}
 const fertigeRueck = memo(() => Lager.alle('app_bogen').filter((x) => x.feld === 'stempel').map((x) => { const [art, wann] = x.raum.split(':'); return raum(art, art === 'woche' ? wann : art === 'monat' ? `${wann}-01` : `${wann}-01-01`); }).sort((a, b) => (a.bis < b.bis ? 1 : -1)));
 const stempelPunkte = (x) => (WERT[x.art] ? summeZiele(ziele_(x.art, x.ab), WERT[x.art]) : 0);
 // Der letzte Tag läuft beim Stempeln oft noch. Solange das Fenster offen ist, zählt er nach.
@@ -129,15 +135,15 @@ function grossKarte(x, a, titel, s, nicht) {
 }
 const TITEL = { woche: () => 'Deine Woche', monat: (x) => `Dein ${x.name}`, jahr: (x) => `Dein Jahr ${x.name}` };
 const RUECK = { woche: ['Wochenrückblick', ['morgen 20 Uhr', 'heute 20 Uhr', 'gestern'], 5, 'Wochenziele'], monat: ['Monatsrückblick', ['zum 3., 20 Uhr', 'zum 3., 20 Uhr', 'am 1.'], 20, 'Monatsziele'], jahr: ['Jahresrückblick', ['zum 7. Januar, 20 Uhr', 'zum 7. Januar, 20 Uhr', 'am 1. Januar'], 200, 'Jahresziele'] };
-const schrittZahl = (x) => (x.art === 'jahr' ? 6 : 7) - (werte(x).da ? 0 : 3) + (bogen(x.key, 'stand')?.fort ?? hatFortschritt(x) ? 1 : 0) + BOEGEN[x.art].length;
+const schrittZahl = (x) => (x.art === 'jahr' ? 6 : 7) - (werte(x).da && !vorAnfang(x) ? 0 : 3) + (bogen(x.key, 'stand')?.fort ?? hatFortschritt(x) ? 1 : 0) + BOEGEN[x.art].length;
 // Was in dem Zeitraum am öftesten ausfiel, danach die Wochen-, Monats- oder Jahresziele, die noch offen sind
 const offenIn = (x) => [...werte(x).saeulen.filter((s) => s.n < s.von).sort((p, q) => (q.von - q.n) - (p.von - p.n)).slice(0, 3).map((s) => [`${s.k === 'ziele' ? 'Tagesziele' : s.name} ${s.von - s.n}-mal`, s.k]), ...ziele_(x.art, x.ab).filter((g) => anteil(g) < 1).map((g) => [g.text, x.art])];
 // Dran ist er am Sonntag, am 1. oder an Neujahr. Danach heißt die Karte „fehlt noch“, wie beim Abendreport.
 const rueckKarten = () => offeneRueck().map((x) => {
   const s = bogen(x.key, 'stand')?.schritt || 0, [name, [amTag, danach, wann]] = RUECK[x.art], heuteDran = plusTage(x.bis, x.art === 'woche' ? 0 : 1) === heute_();
   // Fehlt der letzte Abendreport noch, gehört er meistens in diesen Zeitraum und zählt erst mit, wenn er geschrieben ist
-  const tag = reportTag(), fehlt = tag >= x.von && tag <= x.bis && tag >= start() && !istFertig(tag) && (tag === heute_() ? ` Schreib zuerst den Abendreport, dann zählt ${wochentag(tag)} mit.` : ` Hol zuerst ${wochentag(tag)} nach, dann zählt er mit.`);
-  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, `${x.name}. ${heuteDran ? (fehlt ? '' : `Heute dran, nachholen geht bis ${amTag}.`) : `Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`}${fehlt || ''}`.replace('  ', ' '))), offenes(x.art === 'woche' ? `${heuteDran ? 'Diese' : 'Letzte'} Woche nicht gemacht` : `${x.art === 'monat' ? 'Im ' : ''}${x.name} nicht gemacht`, offenIn(x)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
+  const tag = reportTag(), fehlt = !vorAnfang(x) && tag >= x.von && tag <= x.bis && tag >= start() && !istFertig(tag) && (tag === heute_() ? ` Schreib zuerst den Abendreport, dann zählt ${wochentag(tag)} mit.` : ` Hol zuerst ${wochentag(tag)} nach, dann zählt er mit.`);
+  return h('section', { class: `karte abend rueck ${x.art === 'jahr' ? '' : 'mittags'}` }, luftFuer(x.art), maeander(s / schrittZahl(x)), h('div', null, h('h2', null, heuteDran ? name : `${name} fehlt noch`), h('p', null, `${x.name}. ${heuteDran ? (fehlt ? '' : `Heute dran, nachholen geht bis ${amTag}.`) : `Er war ${wann} dran. Du kannst ihn bis ${danach} nachholen.`}${fehlt || ''}`.replace('  ', ' '))), !vorAnfang(x) && offenes(x.art === 'woche' ? `${heuteDran ? 'Diese' : 'Letzte'} Woche nicht gemacht` : `${x.art === 'monat' ? 'Im ' : ''}${x.name} nicht gemacht`, offenIn(x)), h('button', { type: 'button', class: 'haupt', onclick: () => rueckblick(x) }, s ? 'Weitermachen' : heuteDran ? 'Beginnen' : 'Nachholen'));
 });
 // Learnings zur Auswahl: Woche aus den Tagen, Monat aus den Wochen, Jahr aus den Monaten. Fehlen die, dann aus den Tagen.
 function lernListe(x, a) {
@@ -179,7 +185,7 @@ const fortschrittTitel = (x) => { const { kraft, kg } = fortschrittVon(x), wann 
 function rueckblick(x) {
   const { art } = x, a = werte(x), vor = nachbar(x, -1), av = start() && start() <= plusTage(vor.von, Math.floor(abstand(vor.von, vor.bis) / 2)) && werte(vor), nach = nachbar(x, 1), monatJetzt = raum('monat', abFuer('monat', x.bis)), jahrJetzt = raum('jahr', abFuer('jahr', x.bis));
   const st = bogenOffen(x.key, 'stand', () => ({ schritt: 0, learning: '', story: true, grund: '', was: '', lief: '', vergleich: {} })), sichern = () => bogenMerke(x.key, 'stand', st);
-  const leer = !a.da;   // in der Zeit noch nichts eingetragen: keine Zahlen, nur Fragen und Ausblick
+  const leer = vorAnfang(x) || !a.da;   // vor dem Start oder noch nichts eingetragen: keine Zahlen, nur Fragen und Ausblick
   if (!!st.leer !== leer) { st.leer = leer; st.schritt = 0; }
   st.fort ??= hatFortschritt(x);   // bleibt so, auch wenn später Trainings nachkommen, sonst verrutscht der gemerkte Schritt
   const [, , mal, zielWort] = RUECK[art], danach = art === 'woche' ? 'nächste Woche' : nach.name, { schwach } = zielListen(a), [meist, , , wenig] = rang(a), luft = luftFuer(art), eigene = () => ziele_(art, x.ab), neue = () => ziele_(art, nach.ab);
@@ -187,10 +193,10 @@ function rueckblick(x) {
   const gewaehlt = (namen, k) => { const ort = h('div'), malen = () => setze(ort, auswahl(namen, st[k], (w) => { st[k] = w; sichern(); malen(); })); malen(); return ort; };
   const lief = (unter, von, bis) => { const l = Lager.alle('app_bogen').filter((b) => b.feld === 'stand' && b.inhalt.lief && b.raum.startsWith(`${unter}:`)).filter((b) => { const w = b.raum.split(':')[1] + (unter === 'monat' ? '-01' : ''); return w >= von && w <= bis; }), gut = l.filter((b) => b.inhalt.lief === 'Gut').length; return l.length > 0 && `In ${gut} von ${l.length} ${unter === 'woche' ? (l.length === 1 ? 'Woche' : 'Wochen') : l.length === 1 ? 'Monat' : 'Monaten'} lief es gut.`; };
   const vorsatzFrage = (titel, satz, info, k) => h('div', { class: 'gruppe damals' }, h('p', { class: 'klein' }, titel), h('blockquote', null, satz), info && h('p', { class: 'klein' }, info), k && gewaehlt(['Gut', 'Geht so', 'Gar nicht'], k));
-  const vorschlaege = () => { const kurz = schwach && kern(schwach.t).replace(/\b(seiten|minuten|km|kapitel|stunden|mal|liter)\b/g, ' ').replace(/\s+/g, ' ').trim(), wort = kurz && (schwach.t.match(new RegExp(kurz.split(' ')[0], 'i'))?.[0] || kurz) + kurz.slice(kurz.split(' ')[0].length), anzahl = st.was === 'Kleiner machen' ? Math.ceil(mal * 0.6) : mal, da_ = neue().map((n) => n.text.toLowerCase()); return [...new Set([wenig.n < a.da && `${mal}-mal ${WAS[wenig.k][2]}`, wort && st.was !== 'Streichen' && `${anzahl}-mal ${wort}`, ...eigene().filter((g) => anteil(g) < 1).map((g) => g.text)])].filter((t) => t && !da_.includes(t.toLowerCase())).slice(0, 4); };
+  const vorschlaege = () => { const kurz = schwach && kern(schwach.t).replace(/\b(seiten|minuten|km|kapitel|stunden|mal|liter)\b/g, ' ').replace(/\s+/g, ' ').trim(), wort = kurz && (schwach.t.match(new RegExp(kurz.split(' ')[0], 'i'))?.[0] || kurz) + kurz.slice(kurz.split(' ')[0].length), anzahl = st.was === 'Kleiner machen' ? Math.ceil(mal * 0.6) : mal, da_ = neue().map((n) => n.text.toLowerCase()); return [...new Set([!leer && wenig.n < a.da && `${mal}-mal ${WAS[wenig.k][2]}`, wort && st.was !== 'Streichen' && `${anzahl}-mal ${wort}`, ...eigene().filter((g) => anteil(g) < 1).map((g) => g.text)])].filter((t) => t && !da_.includes(t.toLowerCase())).slice(0, 4); };
   const v = { selbst: bogen(x.key, 'vorsatz')?.text, monat: bogen(monatJetzt.key, 'vorsatz')?.text, jahr: bogen(jahrJetzt.key, 'vorsatz')?.text };
   const schritte = [
-    ...(leer ? [['Rückblick', () => [...kopf(TITEL[art](x), `Für ${art === 'woche' ? 'diese Woche' : x.name} hast du noch nichts eingetragen, darum gibt es keine Zahlen. Die Fragen und deine Ziele für ${danach} gehen trotzdem.`), bau(x, a)]]] : [
+    ...(leer ? [['Rückblick', () => [...kopf(TITEL[art](x), vorAnfang(x) ? `Denk in Ruhe zurück. Danach setzt du deine Ziele für ${danach}.` : `Für ${art === 'woche' ? 'diese Woche' : x.name} hast du noch nichts eingetragen, darum gibt es keine Zahlen. Die Fragen und deine Ziele für ${danach} gehen trotzdem.`), bau(x, a)]]] : [
     ['Rückblick', () => [...kopf(TITEL[art](x), `${art === 'woche' ? `${x.name}. ` : ''}${prozent(a)} % geschafft${av && av.da ? `, ${art === 'woche' ? 'letzte Woche' : art === 'monat' ? `im ${vor.name}` : vor.name} waren es ${prozent(av)} %` : ''}.`), bau(x, a), zaehlung(a), h('p', { class: 'klein mitteltext' }, `${mehr(a.reports, 'Report', 'Reports')}, ${mehr(a.perfekt, 'perfekter Tag', 'perfekte Tage')}, ${mehr(zahl(a.seiten), 'Seite', 'Seiten')} gelesen`)]],
     ['Rückblick', () => [...kopf('Deine eigenen Ziele', 'Gleiche Ziele sind zusammengezählt.'), zielZaehlung(a), schwach && h('div', { class: 'gruppe damals', style: `margin-top:22px;${farbe('ziele')}` }, h('p', null, `„${schwach.t}“ blieb am öftesten liegen. Woran lag es?`), gewaehlt(['Keine Zeit', 'Vergessen', 'Zu viel auf einmal', 'Nicht mehr wichtig'], 'grund'), h('p', null, 'Was machst du damit?'), gewaehlt(['Behalten', 'Kleiner machen', 'Streichen'], 'was'))]],
     ['Rückblick', () => [art === 'woche' && rekordKarte(rekorde(x.von, x.bis)), grossKarte(x, a, 'Am meisten geschafft', meist, false), grossKarte(x, a, 'Am meisten ausgelassen', wenig, true)]],
@@ -237,7 +243,7 @@ const siegelKnopf = (x) => h('button', { type: 'button', class: 'siegelknopf', '
 function bogenSeite(x) {
   const a = werte(x), st = bogen(x.key, 'stand') || {}, [meist, , , wenig] = rang(a), g = ziele_(x.art, x.ab), eintragZeile = (t, text, m, aendern) => h('div', { class: 'eintrag', style: farbe(x.art) }, h('div', null, h('span', { class: 'mitte' }, t), aendern && stift(t, aendern)), text || !m?.length ? h('p', { class: text ? null : 'leise' }, text || 'Übersprungen') : null, medien(m));
   return [
-    h('header', { class: 'kopf' }, h('div', null, h('p', null, RUECK[x.art][0]), h('h1', null, x.name)), siegel(x)), bau(x, a, true), a.da > 0 && [h('p', { class: 'leise klein mitteltext' }, `${prozent(a)} % geschafft. Am meisten ${meist.name}, am wenigsten ${wenig.name}.`), zaehlung(a)],
+    h('header', { class: 'kopf' }, h('div', null, h('p', null, RUECK[x.art][0]), h('h1', null, x.name)), siegel(x)), bau(x, a, true), a.da > 0 && !vorAnfang(x) && [h('p', { class: 'leise klein mitteltext' }, `${prozent(a)} % geschafft. Am meisten ${meist.name}, am wenigsten ${wenig.name}.`), zaehlung(a)],
     x.art === 'woche' ? h('div', { class: 'abstand' }, rekordKarte(rekorde(x.von, x.bis))) : hatFortschritt(x) && abschnitt(fortschrittTitel(x), null, fortschrittKarten(x)),
     g.length > 0 && abschnitt(RUECK[x.art][3], null, h('div', { class: 'gruppe', style: farbe(x.art) }, g.map(zielZeile))),
     abschnitt('Dein Bogen', nurIch(), h('div', { class: 'gruppe' }, eintragZeile('Bestes Learning', st.learning, null, () => textBlatt('Bestes Learning', '', st.learning || '', { gross: 3, max: 2000, platz: 'Ich habe gelernt …', loeschen: st.learning && ['Learning löschen', () => { bogenMerke(x.key, 'stand', Object.assign(st, { learning: '' })); oben(); }] }, (t) => { bogenMerke(x.key, 'stand', Object.assign(st, { learning: t })); oben(); })), BOEGEN[x.art].map((id) => { const b = bogen(x.key, id); return id === 'brief' && b?.text && briefZu(x) ? eintragZeile(FRAGEN.brief, `Bleibt zu bis zum 1. Januar ${Number(x.name) + 2}.`) : eintragZeile(frageText(id, x), b?.text?.trim(), b?.m, () => bogenBlatt(x, id)); }))),
