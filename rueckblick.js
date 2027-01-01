@@ -16,7 +16,9 @@ function laufende() { const d = heute_(), w = raum('woche', abFuer('woche', d));
 // Monat und Jahr gibt es ab dem ersten Tag (Wunsch von Matthias, 1.1.2027: angebrochene Zeiträume zählen ganz). Wer am 1. schon ein Konto hat,
 // aber noch nichts eingetragen, bekommt nur die Fragen und die neuen Ziele, siehe „leer“ in rueckblick().
 const amErsten = (x) => { const seit = wer(ich())?.erstellt_am; return x.art !== 'woche' && (seit ? alsTag(new Date(seit)) : heute_()) <= plusTage(x.bis, 1); };
-const genugDabei = (x) => (!!start() && start() <= plusTage(x.bis, x.art === 'woche' ? -1 : 0)) || amErsten(x);
+// Die Gruppe hat am 1. Januar 2027 angefangen: Für die Zeit davor gibt es keine Rückblicke, außer jemand hat schon einen begonnen.
+const ANFANG = '2027-01-01';
+const genugDabei = (x) => (x.von >= ANFANG || !!bogen(x.key, 'stand')) && ((!!start() && start() <= plusTage(x.bis, x.art === 'woche' ? -1 : 0)) || amErsten(x));
 const offeneRueck = () => laufende().filter((x) => genugDabei(x) && !bogen(x.key, 'stempel'));
 const fertigeRueck = memo(() => Lager.alle('app_bogen').filter((x) => x.feld === 'stempel').map((x) => { const [art, wann] = x.raum.split(':'); return raum(art, art === 'woche' ? wann : art === 'monat' ? `${wann}-01` : `${wann}-01-01`); }).sort((a, b) => (a.bis < b.bis ? 1 : -1)));
 const stempelPunkte = (x) => (WERT[x.art] ? summeZiele(ziele_(x.art, x.ab), WERT[x.art]) : 0);
