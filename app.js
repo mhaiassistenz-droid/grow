@@ -324,11 +324,19 @@ function heute() {
 /* ---------- Ziele ---------- */
 function ziele() {
   const d = heute_(), morgen = plusTage(d, 1), sonntag = abFuer('woche', d), offen = offeneRueck(), abend = offen.length > 0 && abendKarte();
+  // Die Ziele von heute stehen auch auf „Heute“, es sind dieselben. Seiten und km von heute zählen unten gleich mit.
+  const bloecke = [], tagesBlock = () => {
+    const l = () => ziele_('tag', d), n = h('span'), g = h('section', { class: 'abschnitt', style: farbe('ziele') }), neu = () => { n.textContent = `heute, ${geschafft(l())} von ${l().length}`; g.style.setProperty('--a', schnitt(l())); };
+    g.append(h('header', null, h('h2', null, wochentag(d)), n), h('div', { class: 'strich dick' }, h('i')), zielListe('tag', d, 'Noch ein Ziel für heute', () => { neu(); for (const b of bloecke) b.malen(); }));
+    neu();
+    return g;
+  };
   const block = (art, titel, info, platz) => {
-    const x = raum(art, abFuer(art, d)), l = () => ziele_(art, x.ab), n = h('span'), strich = h('i'), v = bogen(x.key, 'vorsatz')?.text, g = h('section', { class: 'abschnitt', style: farbe(art) }), neu = () => { n.textContent = `${geschafft(l())} von ${l().length}`; g.style.setProperty('--a', schnitt(l())); }, danach = ziele_(art, nachbar(x, 1).ab);
+    const x = raum(art, abFuer(art, d)), l = () => ziele_(art, x.ab), n = h('span'), strich = h('i'), v = bogen(x.key, 'vorsatz')?.text, g = h('section', { class: 'abschnitt', style: farbe(art) }), neu = () => { n.textContent = `${geschafft(l())} von ${l().length}`; g.style.setProperty('--a', schnitt(l())); }, danach = ziele_(art, nachbar(x, 1).ab), reihen = zielListe(art, x.ab, platz, neu);
+    g.malen = () => { for (const r of reihen.children) r.malen?.(); neu(); }; bloecke.push(g);
     g.append(...sauber([h('header', null, h('h2', null, titel), h('div', { class: 'rechtsoben' }, n)),
       art !== 'woche' && h('button', { type: 'button', class: `vorsatz${v ? '' : ' leer'}`, onclick: () => vorsatzBlatt(x) }, h('small', null, 'Vorsatz'), v || 'Ein Satz, an den du dich halten willst'),
-      h('div', { class: 'strich dick' }, strich), zielListe(art, x.ab, platz, neu), h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
+      h('div', { class: 'strich dick' }, strich), reihen, h('p', { class: 'leise klein', style: 'padding:8px 4px 0' }, info),
       danach.length > 0 && h('div', { class: 'danach' }, h('h3', null, art === 'woche' ? 'Nächste Woche' : art === 'monat' ? monatName(nachbar(x, 1).ab) : nachbar(x, 1).name), planListe(art, nachbar(x, 1).ab, 'Noch ein Ziel'))]));
     neu();
     return g;
@@ -337,6 +345,7 @@ function ziele() {
   return [
     h('header', { class: 'kopf' }, h('div', null, h('h1', null, 'Ziele'), h('p', { style: 'margin-top:4px' }, 'Mit Zahl gibt es Teilpunkte: „10 Seiten lesen“'))),
     rueckKarten(), abend?.offen && abend.karte,
+    tagesBlock(),
     h('section', { class: 'abschnitt', style: farbe('ziele') }, h('header', null, h('h2', null, wochentag(morgen)), h('span', null, 'morgen')), planListe('tag', morgen, 'Ziel für morgen')),
     block('woche', 'Diese Woche', bogen(raum('woche', sonntag).key, 'stempel') ? 'Abgestempelt. Was du heute noch schaffst, zählt mit.' : 'Je 100 Punkte beim Rückblick am Sonntag.', 'z. B. 50 Seiten lesen'),
     block('monat', monatName(d), `Je 500 Punkte beim Rückblick am 1. ${rest ? `Noch ${mehr(rest, 'Tag', 'Tage')}.` : 'Heute ist der letzte Tag.'}`, 'z. B. 40 km laufen'),
@@ -864,7 +873,7 @@ function seite(bauen) {
 const oben = () => seiten.at(-1)?.malen();   // oberste Seite neu zeichnen
 function blatt(titel, inhalt, danach) { handy.querySelector('.hinweis')?.remove(); const zu = () => { b.remove(); danach?.(); }, b = h('div', { class: 'blatt-unten', role: 'dialog', 'aria-label': titel, onclick: (e) => { if (e.target === b) zu(); } }, h('div', null, h('header', null, h('h2', null, titel), h('button', { type: 'button', class: 'rund', 'aria-label': 'Schließen', onclick: zu }, z('zu'))), inhalt)); handy.append(b); return () => b.remove(); }
 const TABS = { heute: ['Heute', 'tempel', heute], ziele: ['Ziele', 'ziel', ziele], freunde: ['Freunde', 'leute', freunde], threads: ['Threads', 'stele', threads], profil: ['Profil', 'person', profil] };
-const geh = (t) => { S.tab = t; zeige(); if (t === 'freunde') Lager.abgleich(); };
+const geh = (t) => { S.tab = t; if (neueFassung()) return; zeige(); if (t === 'freunde') Lager.abgleich(); };
 let phase = '';
 const phaseJetzt = () => `${heute_()}|${nachAcht()}|${offeneRueck().map((x) => x.key)}`;
 function zeige(bleib) {
@@ -904,9 +913,27 @@ async function los(neu) {
 }
 document.body.replaceChildren(handy);
 Konto.beiWechsel(() => location.reload());
-if (!window.GROW_DEMO) {   // die Vorschau (demo.html) läuft abgeschottet, dort gibt es keinen Service Worker
-  // Neue Version im Hintergrund geladen: einmal neu laden, aber nie, während jemand etwas eintippt.
-  navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data === 'neu' && frei() && !document.querySelector('form')) location.reload(); });
-  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');
+/* Neue Versionen kommen von selbst: Der Service Worker sucht beim Öffnen und bei jeder Rückkehr aus dem Hintergrund und sagt „neu“.
+   Dann lädt Grow einmal neu, aber nie, während jemand tippt, in einem Bogen oder einer Unterseite ist oder ein Video läuft.
+   Passt es gerade nicht, holt es der nächste Wechsel des Bereichs oder die nächste Rückkehr nach. */
+let liegtBereit = false;
+const ungestoert = () => frei() && !seiten.length && !filmArbeit && !document.querySelector('form') && !handy.querySelector('.hinweis');
+function neueFassung() {
+  if (!liegtBereit || !ungestoert()) return false;
+  liegtBereit = false;
+  try { sessionStorage.setItem('grow-tab', S.tab); } catch { /* gesperrt, dann geht es auf „Heute“ weiter */ }
+  location.reload();
+  return true;
+}
+try { const t = sessionStorage.getItem('grow-tab'); sessionStorage.removeItem('grow-tab'); if (TABS[t]) S.tab = t; } catch { /* gesperrt */ }
+if (!window.GROW_DEMO && 'serviceWorker' in navigator && location.protocol === 'https:') {   // die Vorschau (demo.html) läuft abgeschottet, dort gibt es keinen Service Worker
+  let zuletzt = Date.now();
+  navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'neu') { liegtBereit = true; neueFassung(); } });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || neueFassung() || Date.now() - zuletzt < 6e5) return;   // höchstens alle zehn Minuten nachsehen
+    zuletzt = Date.now();
+    navigator.serviceWorker.ready.then((s) => { s.active?.postMessage('pruefe'); s.update().catch(() => {}); });
+  });
 }
 addEventListener('DOMContentLoaded', los);
